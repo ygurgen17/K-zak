@@ -27,5 +27,12 @@ func damage(amount: float, source: String = "") -> void:
 		EventBus.player_died.emit()
 
 
+func heal(amount: float) -> void:
+	if is_dead or amount <= 0.0 or current >= max_health:
+		return
+	current = minf(max_health, current + amount)
+	changed.emit(current, max_health)
+
+
 func ratio() -> float:
 	return current / max_health

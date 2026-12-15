@@ -14,6 +14,7 @@ var world: World
 var player: Player
 var camera: FollowCamera
 var hud: Hud
+var pickups: Pickups
 
 
 func _ready() -> void:
@@ -41,6 +42,11 @@ func _ready() -> void:
 	player.setup(terrain, world)
 	player.health.died.connect(_on_died)
 
+	pickups = Pickups.new()
+	pickups.name = "Pickups"
+	add_child(pickups)
+	pickups.setup(terrain, world, player)
+
 	camera.target = player
 	camera.snap()
 	hud.bind(player, terrain)
@@ -48,6 +54,8 @@ func _ready() -> void:
 	state = State.PLAYING
 	if "--autoplay" in OS.get_cmdline_user_args():
 		add_child(load("res://tests/autoplay.gd").new())
+	if "--scenario" in OS.get_cmdline_user_args():
+		add_child(load("res://tests/scenario.gd").new())
 
 
 func _physics_process(delta: float) -> void:

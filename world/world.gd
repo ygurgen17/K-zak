@@ -15,6 +15,7 @@ var chunk_count := 0
 
 var _first_z := 0.0
 var _obstacles: Array = []  # chunk başına Array[Vector4]
+var _trees: Array = []  # chunk başına Array[Vector2] (ağaç x, z)
 var _terrain_mat: StandardMaterial3D
 var _tree_mesh: ArrayMesh
 var _rock_mesh: Mesh
@@ -31,6 +32,7 @@ func generate_all(progress: Callable) -> void:
 	var z_end := TerrainGen.LENGTH + TerrainGen.RUNOUT
 	chunk_count = ceili((z_end - _first_z) / CHUNK_LEN)
 	_obstacles.resize(chunk_count)
+	_trees.resize(chunk_count)
 	for i in chunk_count:
 		_build_chunk(i)
 		progress.call(float(i + 1) / chunk_count)
@@ -52,6 +54,19 @@ func obstacles_near(z: float) -> Array[Vector4]:
 	for i in range(maxi(0, c - 1), mini(chunk_count, c + 2)):
 		out.append_array(_obstacles[i])
 	return out
+
+
+## Verilen noktaya en yakın ağacın yatay mesafesi (yakında yoksa INF).
+func nearest_tree_distance(at: Vector3) -> float:
+	var best := INF
+	if chunk_count == 0:
+		return best
+	var c := chunk_index(at.z)
+	var p := Vector2(at.x, at.z)
+	for i in range(maxi(0, c - 1), mini(chunk_count, c + 2)):
+		for t: Vector2 in _trees[i]:
+			best = minf(best, p.distance_to(t))
+	return best
 
 
 func _make_shared_resources() -> void:
@@ -172,6 +187,7 @@ func _build_props(i: int, zs: float, origin: Vector3) -> void:
 	rng.seed = terrain.seed_value * 1000 + i
 	var obstacles: Array[Vector4] = []
 	var trees: Array[Transform3D] = []
+	var tree_pos: Array[Vector2] = []
 	var rocks: Array[Transform3D] = []
 
 	for n in 170:
@@ -196,7 +212,8 @@ func _build_props(i: int, zs: float, origin: Vector3) -> void:
 			var sc := h / 5.6
 			var b := Basis(Vector3.UP, yaw).scaled(Vector3(sc, sc, sc))
 			trees.append(Transform3D(b, Vector3(x, y - 0.2, z) - origin))
-			obstacles.append(Vector4(x, z, 0.35 + sc * 0.15, y + h))
+			obstacles.append(Vector4(x, z, 0.3 + sc * 0.12, y + h))
+			tree_pos.append(Vector2(x, z))
 		else:
 			var s := lerpf(0.8, 2.3, s1)
 			var b := Basis(Vector3.UP, yaw).scaled(Vector3(s * 1.25, s * (0.6 + s2 * 0.4), s))
@@ -204,6 +221,7 @@ func _build_props(i: int, zs: float, origin: Vector3) -> void:
 			obstacles.append(Vector4(x, z, s * 1.05, y + s * 0.7))
 
 	_obstacles[i] = obstacles
+	_trees[i] = tree_pos
 	_add_multimesh(_tree_mesh, trees, origin, "Trees_%d" % i)
 	_add_multimesh(_rock_mesh, rocks, origin, "Rocks_%d" % i)
 

@@ -5,8 +5,9 @@ extends Node
 const ACTIONS := {
 	"steer_left": [KEY_A, KEY_LEFT],
 	"steer_right": [KEY_D, KEY_RIGHT],
-	"jump": [KEY_SPACE, KEY_W],
-	"brake": [KEY_S, KEY_DOWN, KEY_SHIFT],
+	"jump": [KEY_SPACE],
+	"brake": [KEY_S, KEY_DOWN],
+	"accelerate": [KEY_W, KEY_UP, KEY_SHIFT],
 	"pause": [KEY_ESCAPE, KEY_P],
 }
 

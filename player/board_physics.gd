@@ -24,17 +24,24 @@ var ground_normal := Vector3.UP
 ## Yanal kayma hızı (kar püskürtme efekti için).
 var lateral_speed := 0.0
 var braking := false
+## Gaz (pedal / itme) basılı mı? Oyuncu her adımdan önce ayarlar.
+var gas := false
+var gassing := false
+## 0..1 yorgunluk: enerji bitince sürtünme artar, gaz çalışmaz.
+var fatigue := 0.0
 
 # --- Ayarlar ---
 var friction := 0.06          ## Kar sürtünme katsayısı
 var drag := 0.0055            ## Hava direnci katsayısı
-var edge_grip := 6.0          ## Yanal kaymayı söndürme hızı (1/s)
+var edge_grip := 8.0          ## Yanal kaymayı söndürme hızı (1/s)
 var carve_efficiency := 0.85  ## Dönüşte korunan hız oranı
 var brake_decel := 7.0        ## Fren yavaşlaması (m/s²)
 var jump_speed := 5.2         ## Zıplama hızı (m/s)
 var launch_gap := 0.22        ## Havalanma eşiği (m)
 var takeoff_speed := 1.2      ## Yüzeyden ayrılma hızı eşiği (m/s)
 var air_spin_rate := 4.2      ## Havada dönüş hızı (rad/s)
+var gas_accel := 4.0          ## Gaz ivmesi (m/s²)
+var gas_top_speed := 24.0     ## Gazın etkili olduğu üst hız (m/s)
 var crash_duration := 1.8     ## Düşüşten kalkma süresi (s)
 
 
@@ -64,6 +71,7 @@ func is_crashed() -> bool:
 func step(dt: float, steer: float, brake: bool, jump: bool, terrain: TerrainGen, obstacles: Array[Vector4]) -> Array[Dictionary]:
 	var events: Array[Dictionary] = []
 	braking = brake and grounded and crashed_time <= 0.0
+	gassing = gas and not brake and grounded and crashed_time <= 0.0 and fatigue < 1.0
 	if crashed_time > 0.0:
 		_step_crashed(dt, terrain)
 	elif grounded:
@@ -84,7 +92,7 @@ func _step_ground(dt: float, steer: float, brake: bool, jump: bool, terrain: Ter
 		return
 	ground_normal = n
 	var spd := vel.length()
-	var turn := lerpf(2.4, 1.3, clampf(spd / 25.0, 0.0, 1.0))
+	var turn := lerpf(2.2, 1.25, clampf(spd / 25.0, 0.0, 1.0))
 	heading -= steer * turn * dt
 
 	var fwd := _on_plane(forward_flat(), n)
@@ -104,10 +112,13 @@ func _step_ground(dt: float, steer: float, brake: bool, jump: bool, terrain: Ter
 		vf = signf(vf) * lerpf(absf(vf), carved, carve_efficiency)
 	lateral_speed = absf(new_vs)
 
-	var decel := friction * GRAVITY * n.y + drag * vf * vf
+	var decel := friction * (1.0 + fatigue) * GRAVITY * n.y + drag * vf * vf
 	if brake:
 		decel += brake_decel
 	vf = move_toward(vf, 0.0, decel * dt)
+	if gassing:
+		var push := gas_accel * clampf(1.0 - absf(vf) / gas_top_speed, 0.0, 1.0)
+		vf += push * dt if vf >= 0.0 else -push * dt
 	vel = fwd * vf + side * new_vs
 
 	if jump:
@@ -149,15 +160,16 @@ func _land(h: float, terrain: TerrainGen, events: Array[Dictionary]) -> void:
 
 	var misalign := 0.0
 	var hv := Vector3(vel.x, 0.0, vel.z)
-	if hv.length() > 6.0:  # Yavaşken yan iniş sadece sendeletir
+	if hv.length() > 8.0:  # Yavaşken yan iniş sadece sendeletir
 		var a := forward_flat().angle_to(hv.normalized())
 		misalign = minf(a, PI - a)  # Ters (switch) iniş de geçerli
 
-	if impact > 15.0 or misalign > 0.8:
-		_crash(events, "landing", 10.0 + impact * 1.5)
+	if impact > 20.0 or misalign > 1.0:
+		_crash(events, "landing", 8.0 + impact)
 		return
-	if impact > 8.0:
-		events.append({"type": "damage", "amount": (impact - 8.0) * 4.0, "source": "landing"})
+	# Normal zıplama ve rampalar hasar vermez; yalnızca çok sert inişler.
+	if impact > 12.0:
+		events.append({"type": "damage", "amount": (impact - 12.0) * 3.0, "source": "landing"})
 
 	var halves := int(round(absf(air_spin) / PI))
 	if halves >= 1:
@@ -230,10 +242,10 @@ func _collide(obstacles: Array[Vector4], events: Array[Dictionary]) -> void:
 		vel.z = v2.y
 		if crashed_time > 0.0:
 			continue
-		if into > 7.0:
+		if into > 10.0:
 			_crash(events, "obstacle", 5.0 + into * 1.0)
-		elif into > 2.5:
-			events.append({"type": "damage", "amount": (into - 2.5) * 2.0, "source": "obstacle"})
+		elif into > 4.0:
+			events.append({"type": "damage", "amount": (into - 4.0) * 1.5, "source": "obstacle"})
 
 
 static func _on_plane(v: Vector3, n: Vector3) -> Vector3:

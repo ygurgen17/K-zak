@@ -17,6 +17,9 @@ func _init() -> void:
 	test_obstacle_hit()
 	test_obstacle_jump_over()
 	test_no_energy_gain()
+	test_gas()
+	test_normal_jump_no_damage()
+	test_inventory()
 	print("\n%d test, %d hata" % [_count, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -191,3 +194,48 @@ func test_no_energy_gain() -> void:
 		b.step(dt, sin(i * 0.05), false, false, t, [])  # sürekli zikzak
 	var e1 := 0.5 * b.speed() * b.speed() + BoardPhysics.GRAVITY * b.pos.y
 	check(e1 < e0, "zikzak dönüş enerji üretmiyor (%.0f → %.0f J/kg)" % [e0, e1])
+
+
+func test_gas() -> void:
+	print("Gaz")
+	var t := _terrain()
+	var a := BoardPhysics.new()
+	var c := BoardPhysics.new()
+	var x := t.center_x(600.0)
+	a.reset(Vector3(x, t.height(x, 600.0), 600.0), 0.0)
+	c.reset(a.pos, 0.0)
+	a.gas = true
+	_sim(a, t, 3.0)
+	_sim(c, t, 3.0)
+	check(a.speed() > c.speed() + 2.0, "gaz hızlandırıyor (%.1f > %.1f)" % [a.speed(), c.speed()])
+	var f := BoardPhysics.new()
+	f.reset(c.pos, 0.0)
+	f.gas = true
+	f.fatigue = 1.0
+	_sim(f, t, 3.0)
+	check(f.speed() < a.speed(), "yorgunken gaz çalışmıyor")
+
+
+func test_normal_jump_no_damage() -> void:
+	print("Zıplama")
+	var t := _terrain()
+	var b := BoardPhysics.new()
+	var x := t.center_x(800.0)
+	b.reset(Vector3(x, t.height(x, 800.0), 800.0), 0.0)
+	_sim(b, t, 3.0)
+	var all: Array[Dictionary] = []
+	for j in 5:
+		all.append_array(b.step(1.0 / 120.0, 0.0, false, true, t, []))
+		all.append_array(_sim(b, t, 2.0))
+	check(not _has(all, "damage"), "normal zıplamalar can götürmüyor")
+
+
+func test_inventory() -> void:
+	print("Envanter")
+	var inv := Inventory.new()
+	var start := inv.count(ItemDB.LIGHTER)
+	inv.add(ItemDB.LIGHTER)
+	check(inv.count(ItemDB.LIGHTER) == start + 1, "eşya ekleniyor")
+	check(inv.take(ItemDB.LIGHTER) and inv.count(ItemDB.LIGHTER) == start, "eşya kullanılıyor")
+	check(not inv.take(ItemDB.MEDKIT), "olmayan eşya kullanılamıyor")
+	inv.free()

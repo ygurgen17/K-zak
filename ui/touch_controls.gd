@@ -2,7 +2,7 @@ class_name TouchControls
 extends Control
 ## Çoklu dokunmatik kontrol:
 ## - Sol yarı: yatay sürükleme ile dönüş (sanal çubuk, dokunulan yerde açılır)
-## - Sağ alt: ZIPLA ve FREN butonları
+## - Sağ alt: GAZ, FREN ve ZIPLA butonları
 ## Her parmak ayrı takip edilir; aynı anda dönüp zıplanabilir.
 
 const STICK_RADIUS := 110.0
@@ -13,6 +13,7 @@ var _stick_origin := Vector2.ZERO
 var _stick_pos := Vector2.ZERO
 var _jump_index := -1
 var _brake_index := -1
+var _gas_index := -1
 var _font: Font
 
 
@@ -33,17 +34,27 @@ func release_all() -> void:
 	_stick_index = -1
 	_jump_index = -1
 	_brake_index = -1
-	for a in ["steer_left", "steer_right", "jump", "brake"]:
+	_gas_index = -1
+	for a in ["steer_left", "steer_right", "jump", "brake", "accelerate"]:
 		Input.action_release(a)
 	queue_redraw()
 
 
-func _jump_center() -> Vector2:
-	return Vector2(size.x - 140.0, size.y - 150.0)
+const GAS_R := 85.0
+const BRAKE_R := 68.0
+const JUMP_R := 66.0
+
+
+func _gas_center() -> Vector2:
+	return Vector2(size.x - 125.0, size.y - 125.0)
 
 
 func _brake_center() -> Vector2:
-	return Vector2(size.x - 330.0, size.y - 110.0)
+	return Vector2(size.x - 305.0, size.y - 95.0)
+
+
+func _jump_center() -> Vector2:
+	return Vector2(size.x - 245.0, size.y - 270.0)
 
 
 func _stick_rest() -> Vector2:
@@ -69,15 +80,16 @@ func _input(event: InputEvent) -> void:
 
 
 func _on_press(index: int, p: Vector2) -> void:
-	if p.y < size.y * 0.16:
-		return  # Üst bant: duraklat butonu vb.
-	if _jump_index == -1 and p.distance_to(_jump_center()) < 105.0:
-		_jump_index = index
-		Input.action_press("jump")
-	elif _brake_index == -1 and p.distance_to(_brake_center()) < 85.0:
+	if _gas_index == -1 and p.distance_to(_gas_center()) < GAS_R + 15.0:
+		_gas_index = index
+		Input.action_press("accelerate")
+	elif _brake_index == -1 and p.distance_to(_brake_center()) < BRAKE_R + 15.0:
 		_brake_index = index
 		Input.action_press("brake")
-	elif _stick_index == -1 and p.x < size.x * 0.5:
+	elif _jump_index == -1 and p.distance_to(_jump_center()) < JUMP_R + 15.0:
+		_jump_index = index
+		Input.action_press("jump")
+	elif _stick_index == -1 and p.x < size.x * 0.5 and p.y > size.y * 0.35:
 		_stick_index = index
 		_stick_origin = p
 		_stick_pos = p
@@ -91,6 +103,9 @@ func _on_release(index: int) -> void:
 	elif index == _brake_index:
 		_brake_index = -1
 		Input.action_release("brake")
+	elif index == _gas_index:
+		_gas_index = -1
+		Input.action_release("accelerate")
 	elif index == _stick_index:
 		_stick_index = -1
 		Input.action_release("steer_left")
@@ -121,15 +136,15 @@ func _draw() -> void:
 	draw_arc(knob, 42.0, 0.0, TAU, 32, Color(1, 1, 1, 0.85), 3.0, true)
 	_draw_label(base + Vector2(0, STICK_RADIUS + 26), "◀  YÖN  ▶", 20)
 
-	var jc := _jump_center()
-	draw_circle(jc, 90.0, Color(0.1, 0.4, 0.85, 0.75 if _jump_index != -1 else 0.45))
-	draw_arc(jc, 90.0, 0.0, TAU, 48, Color(1, 1, 1, 0.8), 3.0, true)
-	_draw_label(jc, "ZIPLA", 28)
+	_draw_button(_gas_center(), GAS_R, Color(0.15, 0.65, 0.3), _gas_index != -1, "GAZ", 30)
+	_draw_button(_brake_center(), BRAKE_R, Color(0.85, 0.2, 0.12), _brake_index != -1, "FREN", 24)
+	_draw_button(_jump_center(), JUMP_R, Color(0.1, 0.4, 0.85), _jump_index != -1, "ZIPLA", 22)
 
-	var bc := _brake_center()
-	draw_circle(bc, 70.0, Color(0.85, 0.2, 0.12, 0.75 if _brake_index != -1 else 0.45))
-	draw_arc(bc, 70.0, 0.0, TAU, 48, Color(1, 1, 1, 0.8), 3.0, true)
-	_draw_label(bc, "FREN", 24)
+
+func _draw_button(c: Vector2, r: float, col: Color, pressed: bool, text: String, fsize: int) -> void:
+	draw_circle(c, r, Color(col.r, col.g, col.b, 0.8 if pressed else 0.5))
+	draw_arc(c, r, 0.0, TAU, 48, Color(1, 1, 1, 0.8), 3.0, true)
+	_draw_label(c, text, fsize)
 
 
 func _draw_label(center: Vector2, text: String, fsize: int) -> void:

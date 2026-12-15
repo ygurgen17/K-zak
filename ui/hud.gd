@@ -14,6 +14,12 @@ var _time := 0.0
 var _game_root: Control
 var _health_bar: ProgressBar
 var _health_label: Label
+var _energy_bar: ProgressBar
+var _energy_label: Label
+var _slots := {}  # item id -> Button
+var _mount_btn: Button
+var _toast: Label
+var _toast_tween: Tween
 var _speed_label: Label
 var _info_label: Label
 var _trick_label: Label
@@ -32,6 +38,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build()
 	EventBus.trick_landed.connect(_on_trick)
+	EventBus.message.connect(_show_toast)
+	EventBus.item_picked.connect(func(id: String, amount: int) -> void: _show_toast("+%d %s" % [amount, ItemDB.display_name(id)]))
 	EventBus.player_damaged.connect(_on_damaged)
 	EventBus.player_crashed.connect(func(_s: String) -> void: _show_trick("Düştün!", Color(1.0, 0.55, 0.45)))
 
@@ -41,6 +49,11 @@ func bind(player: Player, terrain: TerrainGen) -> void:
 	_terrain = terrain
 	player.health.changed.connect(_on_health_changed)
 	_on_health_changed(player.health.current, player.health.max_health)
+	player.energy.changed.connect(_on_energy_changed)
+	_on_energy_changed(player.energy.current, player.energy.max_energy)
+	player.inventory.changed.connect(_refresh_slots)
+	_refresh_slots()
+	player.mounted_changed.connect(func(m: bool) -> void: touch.visible = m)
 	_game_root.visible = true
 
 
@@ -72,6 +85,8 @@ func _process(_delta: float) -> void:
 	var altitude := p.pos.y - _terrain.base_y(TerrainGen.LENGTH) + 60.0
 	var remaining := maxf(0.0, TerrainGen.LENGTH - p.pos.z)
 	var t := int(_time)
+	_mount_btn.visible = (not _player.mounted) or _player.can_dismount()
+	_mount_btn.text = "BİN" if not _player.mounted else "İN"
 	_info_label.text = "Rakım %d m   ·   Kalan %.2f km   ·   %02d:%02d" % [int(altitude), remaining / 1000.0, t / 60, t % 60]
 
 
@@ -103,6 +118,31 @@ func _on_health_changed(current: float, maximum: float) -> void:
 	_health_bar.max_value = maximum
 	_health_bar.value = current
 	_health_label.text = "CAN  %d" % int(ceil(current))
+
+
+func _on_energy_changed(current: float, maximum: float) -> void:
+	_energy_bar.max_value = maximum
+	_energy_bar.value = current
+	_energy_label.text = "ENERJİ  %d" % int(ceil(current)) if current > 0.0 else "ENERJİ BİTTİ: ye ya da dinlen"
+
+
+func _refresh_slots() -> void:
+	for id: String in _slots:
+		var b: Button = _slots[id]
+		var n := _player.inventory.count(id)
+		var verb := "Ateş yak" if id == ItemDB.LIGHTER else ("Ye" if id == ItemDB.FOOD else "Kullan")
+		b.text = "%s  x%d\n%s" % [ItemDB.ITEMS[id]["short"], n, verb]
+		b.modulate.a = 1.0 if n > 0 else 0.5
+
+
+func _show_toast(text: String) -> void:
+	_toast.text = text
+	if _toast_tween:
+		_toast_tween.kill()
+	_toast.modulate.a = 1.0
+	_toast_tween = create_tween()
+	_toast_tween.tween_interval(1.8)
+	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.4)
 
 
 func _on_damaged(amount: float, _source: String) -> void:
@@ -160,6 +200,58 @@ func _build() -> void:
 	_health_bar.add_theme_stylebox_override("background", _box(Color(1, 1, 1, 0.15), 6, 0))
 	_health_bar.add_theme_stylebox_override("fill", _box(Color(0.9, 0.2, 0.2), 6, 0))
 	hp_v.add_child(_health_bar)
+	_energy_label = _label("ENERJİ  100", 18)
+	hp_v.add_child(_energy_label)
+	_energy_bar = ProgressBar.new()
+	_energy_bar.custom_minimum_size = Vector2(250, 16)
+	_energy_bar.show_percentage = false
+	_energy_bar.add_theme_stylebox_override("background", _box(Color(1, 1, 1, 0.15), 6, 0))
+	_energy_bar.add_theme_stylebox_override("fill", _box(Color(0.98, 0.75, 0.15), 6, 0))
+	hp_v.add_child(_energy_bar)
+
+	# Envanter: dokununca kullan
+	var slots := HBoxContainer.new()
+	slots.position = Vector2(20, 150)
+	slots.add_theme_constant_override("separation", 8)
+	_game_root.add_child(slots)
+	for id: String in [ItemDB.FOOD, ItemDB.MEDKIT, ItemDB.LIGHTER]:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(104, 64)
+		b.add_theme_font_size_override("font_size", 17)
+		var col := ItemDB.color(id)
+		b.add_theme_stylebox_override("normal", _box(Color(col.r * 0.45, col.g * 0.45, col.b * 0.45, 0.8), 10, 6))
+		b.add_theme_stylebox_override("pressed", _box(Color(col.r * 0.7, col.g * 0.7, col.b * 0.7, 0.9), 10, 6))
+		b.add_theme_stylebox_override("hover", _box(Color(col.r * 0.5, col.g * 0.5, col.b * 0.5, 0.85), 10, 6))
+		b.focus_mode = Control.FOCUS_NONE
+		var item_id := id
+		b.pressed.connect(func() -> void: _player.use_item(item_id))
+		slots.add_child(b)
+		_slots[id] = b
+
+	# İn / bin
+	_mount_btn = Button.new()
+	_mount_btn.text = "İN"
+	_mount_btn.focus_mode = Control.FOCUS_NONE
+	_mount_btn.add_theme_font_size_override("font_size", 26)
+	_mount_btn.add_theme_stylebox_override("normal", _box(Color(0.1, 0.3, 0.5, 0.85), 12, 8))
+	_mount_btn.add_theme_stylebox_override("pressed", _box(Color(0.15, 0.45, 0.7, 0.95), 12, 8))
+	_mount_btn.add_theme_stylebox_override("hover", _box(Color(0.12, 0.35, 0.55, 0.9), 12, 8))
+	_anchor_top_right(_mount_btn, Vector2(-170, 120), Vector2(-20, 190))
+	_mount_btn.visible = false
+	_mount_btn.pressed.connect(func() -> void: _player.toggle_mount())
+	_game_root.add_child(_mount_btn)
+
+	# Kısa bildirimler
+	_toast = _label("", 26)
+	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_toast.add_theme_stylebox_override("normal", _box(Color(0.05, 0.08, 0.15, 0.8), 12, 12))
+	_toast.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_toast.anchor_left = 0.5
+	_toast.anchor_right = 0.5
+	_toast.anchor_top = 0.4
+	_toast.anchor_bottom = 0.4
+	_toast.modulate.a = 0.0
+	_game_root.add_child(_toast)
 
 	# Hız
 	_speed_label = _label("0", 56)

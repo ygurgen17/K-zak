@@ -9,9 +9,19 @@ Karlı bir dağın zirvesinden snowboard ile inerken hayatta kalmaya çalıştı
 | Dokunmatik | Klavye | İşlev |
 |---|---|---|
 | Sol yarıda sağa/sola sürükle | A / D, ← / → | Dönüş (havada: kendi ekseninde dönme) |
+| GAZ | W / ↑ / Shift | Hızlanma (enerji harcar) |
+| FREN | S / ↓ | Yavaşlama |
 | ZIPLA | Boşluk | Zıplama (dururken: itme) |
-| FREN | S / Shift | Frenleme |
+| İN / BİN | – | Durunca tahtadan in, mola ver |
+| Besin / Can / Çakmak | – | Envanterden ye, iyileş, ateş yak |
 | II / Geri tuşu | Esc | Duraklat |
+
+## Hayatta kalma
+
+- **Enerji** kaydıkça, gaz verdikçe ve zıpladıkça azalır. Biterse yavaşlarsın ve canın erir.
+- Yolda ışık sütunlu eşyalar: **Besin** (+35 enerji, +10 can), **İlk yardım** (+40 can), **Çakmak**.
+- Dur → **İN** → ağaç dibindeysen **Çakmak** ile ateş yak. Ateş başında can ve enerji hızla dolar (60 sn).
+- Normal zıplamalar can götürmez; yalnızca çok sert inişler ve hızlı çarpmalar zarar verir.
 
 ## Durum: Aşama 1 – Oynanabilir prototip
 
