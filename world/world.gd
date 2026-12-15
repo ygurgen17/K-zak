@@ -14,6 +14,10 @@ var terrain: TerrainGen
 var chunk_count := 0
 ## Bölüme göre orman yoğunluğu ayarı (+ daha sık ağaç).
 var forest_bias := 0.0
+## Dağ kulübeleri (kontrol noktaları), z sırasıyla.
+var cabins: Array[Cabin] = []
+const CABIN_Z := [650.0, 1300.0, 1950.0]
+var _cabin_spots: Array[Vector3] = []
 
 var _first_z := 0.0
 var _obstacles: Array = []  # chunk başına Array[Vector4]
@@ -35,12 +39,47 @@ func generate_all(progress: Callable) -> void:
 	chunk_count = ceili((z_end - _first_z) / CHUNK_LEN)
 	_obstacles.resize(chunk_count)
 	_trees.resize(chunk_count)
+	_plan_cabins()
 	for i in chunk_count:
 		_build_chunk(i)
 		progress.call(float(i + 1) / chunk_count)
 		if i % 2 == 1:
 			await get_tree().process_frame
 	_build_landmarks()
+	_build_cabins()
+
+
+## Kulübe yerleri: pistin kenarında, sırayla sağda / solda.
+func _plan_cabins() -> void:
+	for i in CABIN_Z.size():
+		var z: float = CABIN_Z[i]
+		var side := 1.0 if i % 2 == 0 else -1.0
+		var x := terrain.center_x(z) + side * 22.0
+		_cabin_spots.append(Vector3(x, 0.0, z))
+
+
+func _build_cabins() -> void:
+	for i in _cabin_spots.size():
+		var spot := _cabin_spots[i]
+		# Eğimde havada kalmasın: ayak izinin en yüksek noktasına oturt.
+		var top := -INF
+		for dx in [-2.5, 2.5]:
+			for dz in [-3.0, 3.0]:
+				top = maxf(top, terrain.height(spot.x + dx, spot.z + dz))
+		var c := Cabin.new()
+		c.index = i
+		c.position = Vector3(spot.x, top, spot.z)
+		add_child(c)
+		cabins.append(c)
+		var ci := chunk_index(spot.z)
+		_obstacles[ci].append(Vector4(spot.x, spot.z, 3.4, top + 5.0))
+
+
+func _near_cabin(x: float, z: float) -> bool:
+	for s in _cabin_spots:
+		if Vector2(s.x - x, s.z - z).length() < 11.0:
+			return true
+	return false
 
 
 func chunk_index(z: float) -> int:
@@ -203,7 +242,7 @@ func _build_props(i: int, zs: float, origin: Vector3) -> void:
 		if z < 40.0 or z > TerrainGen.LENGTH + 15.0:
 			continue
 		var x := terrain.center_x(z) + lx
-		if terrain.near_kicker(x, z):
+		if terrain.near_kicker(x, z) or _near_cabin(x, z):
 			continue
 		var p := clampf(terrain.forest(x, z) * 1.35 + absf(lx) / 150.0 - 0.45 + forest_bias, 0.0, 0.95)
 		if roll_p > p:

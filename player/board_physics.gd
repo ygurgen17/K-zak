@@ -20,6 +20,11 @@ var grounded := true
 var crashed_time := 0.0
 var air_time := 0.0
 var air_spin := 0.0
+## Havadayken zeminden ulaşılan en yüksek mesafe ve kalkış hızı (ödül için).
+var air_max_height := 0.0
+var launch_speed := 0.0
+## 0..1 titreme: soğukta dönüş zorlaşır.
+var shiver := 0.0
 var ground_normal := Vector3.UP
 ## Yanal kayma hızı (kar püskürtme efekti için).
 var lateral_speed := 0.0
@@ -94,7 +99,7 @@ func _step_ground(dt: float, steer: float, brake: bool, jump: bool, terrain: Ter
 		return
 	ground_normal = n
 	var spd := vel.length()
-	var turn := lerpf(2.2, 1.25, clampf(spd / 25.0, 0.0, 1.0)) * turn_mult
+	var turn := lerpf(2.2, 1.25, clampf(spd / 25.0, 0.0, 1.0)) * turn_mult * (1.0 - 0.35 * shiver)
 	heading -= steer * turn * dt
 
 	var fwd := _on_plane(forward_flat(), n)
@@ -148,6 +153,7 @@ func _step_air(dt: float, steer: float, terrain: TerrainGen, events: Array[Dicti
 	air_spin += spin
 	pos += vel * dt
 	var h := terrain.height(pos.x, pos.z)
+	air_max_height = maxf(air_max_height, pos.y - h)
 	if pos.y <= h:
 		_land(h, terrain, events)
 
@@ -174,6 +180,7 @@ func _land(h: float, terrain: TerrainGen, events: Array[Dictionary]) -> void:
 		events.append({"type": "damage", "amount": (impact - 12.0) * 3.0, "source": "landing"})
 
 	var halves := int(round(absf(air_spin) / PI))
+	events.append({"type": "air", "height": air_max_height, "speed": launch_speed, "halves": halves, "time": air_time})
 	if halves >= 1:
 		events.append({"type": "trick", "name": "%d°" % (halves * 180)})
 	elif air_time > 1.0:
@@ -214,10 +221,18 @@ func _crash(events: Array[Dictionary], source: String, damage: float) -> void:
 	events.append({"type": "damage", "amount": damage, "source": source})
 
 
+## Dışarıdan düşürme (hayvana / Yeti'ye çarpma).
+func force_crash() -> void:
+	crashed_time = crash_duration
+	vel *= 0.3
+
+
 func _take_off() -> void:
 	grounded = false
 	air_time = 0.0
 	air_spin = 0.0
+	air_max_height = 0.0
+	launch_speed = vel.length()
 
 
 ## Engeller: x, z, yarıçap, tepe yüksekliği. Üstünden atlanabilir.

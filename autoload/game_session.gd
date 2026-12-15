@@ -1,5 +1,5 @@
 extends Node
-## Bölümler ve bölümler arası taşınan durum (can, enerji, envanter).
+## Bölümler, kontrol noktası ve bölümler arası taşınan durum.
 
 const LEVELS := [
 	{
@@ -9,7 +9,12 @@ const LEVELS := [
 		"pickup_spacing": Vector2(32.0, 55.0),
 		"wolf_spacing": 280.0,
 		"bear_spacing": 600.0,
+		"deer_spacing": 260.0,
+		"cold": 0.7,
 		"dusk": false,
+		"night": false,
+		"yeti": false,
+		"ambush": false,
 	},
 	{
 		"name": "2. Bölüm: Karanlık Orman",
@@ -18,20 +23,48 @@ const LEVELS := [
 		"pickup_spacing": Vector2(30.0, 50.0),
 		"wolf_spacing": 220.0,
 		"bear_spacing": 420.0,
+		"deer_spacing": 300.0,
+		"cold": 1.2,
 		"dusk": true,
+		"night": false,
+		"yeti": false,
+		"ambush": false,
+	},
+	{
+		"name": "3. Bölüm: Yeti Kaçışı",
+		"seed": 777,
+		"forest_bias": 0.08,
+		"pickup_spacing": Vector2(35.0, 60.0),
+		"wolf_spacing": 9999.0,
+		"bear_spacing": 9999.0,
+		"deer_spacing": 400.0,
+		"cold": 1.5,
+		"dusk": true,
+		"night": true,
+		"yeti": true,
+		"ambush": true,
 	},
 ]
 
 var level_index := 0
-## Bir sonraki bölüme taşınan durum. Boşsa karakter sıfırdan başlar.
+## Bir sonraki bölüme / yeniden doğuşa taşınan durum (can, enerji, sıcaklık).
 var carry := {}
+## Ulaşılan son kulübe (-1: yok). respawn true ise oradan başlanır.
+var checkpoint := -1
+var respawn := false
+var checkpoint_time := 0.0
+## İlk açılışta ana menü gösterilir.
+var show_menu := true
 
 
 func _ready() -> void:
-	# Test/geliştirme için: --level=2 ile doğrudan bölüm açılır.
+	# Test / geliştirme: --level=N ile doğrudan bölüm açılır, menü atlanır.
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--level="):
 			level_index = clampi(int(a.split("=")[1]) - 1, 0, LEVELS.size() - 1)
+	var args := OS.get_cmdline_user_args()
+	if "--autoplay" in args or "--scenario" in args or "--nomenu" in args or "--yetitest" in args:
+		show_menu = false
 
 
 func level() -> Dictionary:
@@ -40,3 +73,10 @@ func level() -> Dictionary:
 
 func has_next() -> bool:
 	return level_index < LEVELS.size() - 1
+
+
+func reset_run() -> void:
+	carry = {}
+	checkpoint = -1
+	respawn = false
+	checkpoint_time = 0.0

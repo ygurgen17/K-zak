@@ -8,6 +8,8 @@ const VIEW := 220.0
 
 ## Eşyalar arası mesafe aralığı (m).
 var spacing := Vector2(32.0, 55.0)
+## Kontrol noktasından devam edilirse bunun gerisindeki eşyalar üretilmez.
+var min_z := -INF
 var terrain: TerrainGen
 var world: World
 var player: Player
@@ -60,7 +62,8 @@ func _spawn_all() -> void:
 			id = ItemDB.WOOD
 		var x := terrain.center_x(z) + rng.randf_range(-30.0, 30.0)
 		x = _free_spot(x, z)
-		_spawn(id, x, z)
+		if z > min_z:
+			_spawn(id, x, z)
 		n += 1
 		z += rng.randf_range(spacing.x, spacing.y)
 	_spawn_coins(rng)
@@ -87,7 +90,7 @@ func _spawn_coins(rng: RandomNumberGenerator) -> void:
 		for k in rng.randi_range(4, 6):
 			var cz := z + k * 3.2
 			var cx := x0 + drift * k * 3.2
-			if terrain.near_kicker(cx, cz) or _blocked(cx, cz, 1.5):
+			if cz < min_z or terrain.near_kicker(cx, cz) or _blocked(cx, cz, 1.5):
 				continue
 			_spawn_coin(cx, cz)
 		z += rng.randf_range(24.0, 42.0)
@@ -127,6 +130,11 @@ func _free_spot(x: float, z: float) -> float:
 			return x
 		x += 4.0 if attempt % 2 == 0 else -9.0
 	return x
+
+
+## Hayvandan düşen eşya (et vb.).
+func spawn_drop(id: String, at: Vector3) -> void:
+	_spawn(id, at.x, at.z)
 
 
 func _spawn(id: String, x: float, z: float) -> void:
@@ -185,6 +193,10 @@ func _mesh_for(id: String) -> Mesh:
 			var b := BoxMesh.new()
 			b.size = Vector3(0.75, 0.55, 0.45)
 			return b
+		ItemDB.MEAT:
+			var mb := BoxMesh.new()
+			mb.size = Vector3(0.5, 0.25, 0.35)
+			return mb
 		ItemDB.WOOD:
 			var w := CylinderMesh.new()
 			w.top_radius = 0.16

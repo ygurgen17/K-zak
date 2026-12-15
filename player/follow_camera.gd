@@ -28,8 +28,10 @@ func _physics_process(delta: float) -> void:
 		return
 	var p := target.physics
 	var hv := Vector3(p.vel.x, 0.0, p.vel.z)
-	var want := hv.normalized() if hv.length() > 2.0 else p.forward_flat()
-	_dir = _dir.lerp(want, 1.0 - exp(-3.0 * delta)).normalized()
+	# İnmişken kamera dönmez: yürüme çubuğu ekran yönüne göre çalışsın.
+	if target.mounted:
+		var want := hv.normalized() if hv.length() > 2.0 else p.forward_flat()
+		_dir = _dir.lerp(want, 1.0 - exp(-3.0 * delta)).normalized()
 
 	var spd := p.speed()
 	global_position = global_position.lerp(_desired(spd), 1.0 - exp(-6.0 * delta))

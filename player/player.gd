@@ -1,18 +1,22 @@
 class_name Player
 extends Node3D
-## Oyuncu: girişleri okur, BoardPhysics'i çalıştırır, hayatta kalma
-## bileşenlerini (can, enerji, envanter) yönetir, tahtadan inip binmeyi,
-## eşya kullanmayı ve ateş yakmayı sağlar, karakterin pozunu günceller.
+## Oyuncu: girişleri okur, BoardPhysics'i çalıştırır; can, enerji, sıcaklık
+## ve çantayı yönetir. Tahtadan inip yürümeyi, kazmayı, odun kesmeyi,
+## ateş yakmayı, silahla vurmayı ve zıplama ödüllerini sağlar.
 
 signal mounted_changed(mounted: bool)
 
 const SUBSTEPS := 2
 const DISMOUNT_MAX_SPEED := 2.0
+const MOUNT_RANGE := 2.8
 const TREE_RANGE := 5.0
 const DIG_TIME := 4.0
 const CHOP_TIME := 2.5
 const DIG_ENERGY := 4.0
 const CHOP_ENERGY := 3.0
+const WALK_SPEED := 3.2
+const ATTACK_COOLDOWN := 0.55
+const ATTACK_ENERGY := 2.0
 
 # Enerji tüketimi
 const ENERGY_PER_METER := 1.0 / 28.0
@@ -21,17 +25,29 @@ const ENERGY_JUMP := 1.5
 const ENERGY_REST_PER_SEC := 1.0
 const EXHAUSTION_DAMAGE_PER_SEC := 0.6
 
+# Sıcaklık (birim/sn)
+const COLD_BASE := 0.25
+const COLD_PER_SPEED := 0.015
+const COLD_RESTING := 0.25
+const PIT_WARM := 0.8
+const FIRE_WARM := 4.0
+const FREEZE_DAMAGE_PER_SEC := 1.2
+
 var physics := BoardPhysics.new()
 var health: HealthComponent
 var energy: EnergyComponent
+var temperature: TemperatureComponent
 var inventory: Inventory
 var terrain: TerrainGen
 var world: World
+var wildlife: Wildlife
+## Bölümün soğuk çarpanı (gece / orman daha soğuk).
+var level_cold := 1.0
 ## false olduğunda oyuncu girdisi alınmaz (bitiş / ölüm).
 var controls_enabled := true
 ## Bitişten sonra otomatik yavaşlama.
 var auto_brake := false
-## Tahtanın üstünde mi (false = mola veriyor).
+## Tahtanın üstünde mi (false = indi, yürüyebilir).
 var mounted := true
 ## Süren iş: "" / "dig" / "chop"
 var action := ""
@@ -39,18 +55,22 @@ var action_left := 0.0
 var action_total := 0.0
 ## Güç geliştirmesine bağlı iş hızı çarpanı.
 var work_speed := 1.0
+## Düşmeden art arda ödüllü zıplama sayısı.
+var streak := 0
 
 var _rider: Node3D
+var _ride_root: Node3D
 var _board: MeshInstance3D
 var _sled: Node3D
+var _arms: MeshInstance3D
 var _tool: Node3D
 var _shovel_mesh: Node3D
 var _axe_mesh: Node3D
+var _weapon_mesh: Node3D
+var _spray: CPUParticles3D
 var _wind: AudioStreamPlayer
 var _slide: AudioStreamPlayer
-var _work_sound_t := 0.0
-var _arms: MeshInstance3D
-var _spray: CPUParticles3D
+var _parked := Transform3D.IDENTITY
 var _up := Vector3.UP
 var _lean := 0.0
 var _pitch := 0.0
@@ -58,13 +78,24 @@ var _crouch := 0.0
 var _fall_tilt := 0.0
 var _steer := 0.0
 var _last_pos := Vector3.ZERO
+var _work_sound_t := 0.0
+var _attack_cd := 0.0
+var _attack_anim := 0.0
+var _walk_phase := 0.0
 
 
 func setup(p_terrain: TerrainGen, p_world: World) -> void:
 	terrain = p_terrain
 	world = p_world
 	var sx := terrain.center_x(0.0)
-	physics.reset(Vector3(sx, terrain.height(sx, 0.0), 0.0), 0.0)
+	place_at(Vector3(sx, 0.0, 0.0))
+
+
+## Oyuncuyu bir noktaya koyar (başlangıç / kontrol noktası).
+func place_at(at: Vector3) -> void:
+	at.y = terrain.height(at.x, at.z)
+	physics.reset(at, 0.0)
+	physics.heading = _downhill_heading()
 	global_position = physics.pos
 	_last_pos = physics.pos
 
@@ -76,6 +107,9 @@ func _ready() -> void:
 	energy = EnergyComponent.new()
 	energy.name = "Energy"
 	add_child(energy)
+	temperature = TemperatureComponent.new()
+	temperature.name = "Temperature"
+	add_child(temperature)
 	inventory = Inventory.new()
 	inventory.name = "Inventory"
 	add_child(inventory)
@@ -94,36 +128,42 @@ func _ready() -> void:
 	_slide.play()
 
 
-## Ekipman ve geliştirmeleri fiziğe ve görsele uygular.
+## Kuşanılan model ve geliştirmeleri fiziğe ve görsele uygular.
 func apply_loadout() -> void:
-	var e := Profile.upgrade_level("energy")
-	energy.max_energy = 100.0 + 25.0 * e
+	energy.max_energy = 100.0 + 25.0 * Profile.upgrade_level("energy")
 	energy.current = minf(energy.current, energy.max_energy)
 	energy.changed.emit(energy.current, energy.max_energy)
 	var p := Profile.upgrade_level("power")
 	physics.gas_accel = 4.0 * (1.0 + 0.25 * p)
 	work_speed = 1.0 + 0.2 * p
-	if Profile.ride == "sled":
-		var u := Profile.upgrade_level("sled")
-		physics.friction = 0.075 * (1.0 - 0.1 * u)
-		physics.drag = 0.0068 * (1.0 - 0.07 * u)
-		physics.edge_grip = 6.5 * (1.0 + 0.1 * u)
-		physics.turn_mult = 0.8 * (1.0 + 0.08 * u)
+	var m := Profile.ride_model()
+	if Profile.riding_sled():
+		physics.friction = 0.075 * m["friction"]
+		physics.drag = 0.0068 * m["drag"]
+		physics.edge_grip = 6.5 * m["grip"]
+		physics.turn_mult = 0.8 * m["turn"]
 		physics.misalign_limit = 99.0  # Kızak yan inişte devrilmez
 		physics.jump_speed = 4.2
 		physics.brake_decel = 9.0
 	else:
-		var u := Profile.upgrade_level("snowboard")
-		physics.friction = 0.06 * (1.0 - 0.1 * u)
-		physics.drag = 0.0055
-		physics.edge_grip = 8.0 * (1.0 + 0.1 * u)
-		physics.turn_mult = 1.0 + 0.08 * u
+		physics.friction = 0.06 * m["friction"]
+		physics.drag = 0.0055 * m["drag"]
+		physics.edge_grip = 8.0 * m["grip"]
+		physics.turn_mult = 1.0 * m["turn"]
 		physics.misalign_limit = 1.0
 		physics.jump_speed = 5.2
 		physics.brake_decel = 7.0
 	if _board:
-		_board.visible = Profile.ride != "sled"
-		_sled.visible = Profile.ride == "sled"
+		var sled := Profile.riding_sled()
+		_board.visible = not sled
+		_sled.visible = sled
+		var tint := Color(0.8, 0.1, 0.15)
+		match Profile.equipped["ride"]:
+			"board_carbon":
+				tint = Color(0.15, 0.15, 0.18)
+			"board_pro":
+				tint = Color(0.95, 0.75, 0.15)
+		(_board.material_override as StandardMaterial3D).albedo_color = tint
 
 
 # ---------------------------------------------------------------- Eylemler
@@ -133,6 +173,11 @@ func can_dismount() -> bool:
 		and physics.speed() < DISMOUNT_MAX_SPEED and not health.is_dead
 
 
+## İnmişken tahtaya / kızağa yeterince yakın mı?
+func can_mount() -> bool:
+	return not mounted and action == "" and _parked.origin.distance_to(physics.pos) <= MOUNT_RANGE
+
+
 func toggle_mount() -> void:
 	if mounted:
 		if not can_dismount():
@@ -140,12 +185,58 @@ func toggle_mount() -> void:
 			return
 		mounted = false
 		physics.vel = Vector3.ZERO
+		_parked = _ride_root.global_transform
 		EventBus.message.emit("Mola verdin")
+		EventBus.hint.emit("camp", "Yürüyebilirsin. KAZ ile çukur aç, sonra ATEŞ YAK")
 	else:
+		if not can_mount():
+			EventBus.message.emit("Tahtana geri yürü")
+			return
 		mounted = true
 		action = ""
+		physics.pos = _parked.origin
+		physics.pos.y = terrain.height(physics.pos.x, physics.pos.z)
+		physics.vel = Vector3.ZERO
 		physics.heading = _downhill_heading()
+		_ride_root.transform = Transform3D.IDENTITY
+		_last_pos = physics.pos
 	mounted_changed.emit(mounted)
+
+
+## Silahla vur: menzildeki en yakın hayvana hasar verir.
+func attack() -> void:
+	if _attack_cd > 0.0 or health.is_dead or not controls_enabled or action != "":
+		return
+	if energy.current < ATTACK_ENERGY:
+		EventBus.message.emit("Vurmak için enerjin yok")
+		return
+	var w := Profile.weapon_model()
+	_attack_cd = ATTACK_COOLDOWN
+	_attack_anim = 0.3
+	energy.drain(ATTACK_ENERGY)
+	Sfx.play("jump", -6.0, 0.15)
+	var yeti := get_tree().get_first_node_in_group("yeti") as Yeti
+	if yeti and yeti.global_position.distance_to(physics.pos) < float(w["reach"]) + 2.0:
+		EventBus.message.emit("Yeti'ye silah işlemez: KAÇ!")
+		return
+	if wildlife == null:
+		return
+	var target := wildlife.nearest_alive(physics.pos, w["reach"])
+	if target:
+		target.take_hit(w["damage"], physics.pos)
+		Sfx.play("chop", -2.0)
+
+
+## Çarpışma sonucu düşme (hayvan, Yeti).
+func knock_down(msg: String, damage: float) -> void:
+	if not mounted or physics.is_crashed():
+		return
+	physics.force_crash()
+	streak = 0
+	if damage > 0.0:
+		health.damage(damage, "collision")
+	EventBus.player_crashed.emit("animal")
+	EventBus.message.emit(msg)
 
 
 ## Kürekle kar kaz: çukur dinlenmeyi artırır ve ateş için gereklidir.
@@ -179,6 +270,7 @@ func _begin(kind: String, duration: float) -> void:
 	action_total = duration
 	action_left = duration
 	_work_sound_t = 0.0
+	physics.vel = Vector3.ZERO
 
 
 func action_ratio() -> float:
@@ -201,10 +293,16 @@ func _finish_action() -> void:
 		EventBus.message.emit("+%d Odun" % amount)
 
 
-## Dinlenme düzeyi: ateş (hızlı) > çukur (orta) > açıkta (az).
+func near_cabin() -> Cabin:
+	return Cabin.nearest_in_range(get_tree(), physics.pos)
+
+
+## Dinlenme düzeyi: kulübe / ateş (hızlı) > çukur (orta) > açıkta (az).
 func rest_state() -> String:
 	if mounted:
 		return ""
+	if near_cabin() != null:
+		return "cabin"
 	if Campfire.nearest_in_range(get_tree(), physics.pos) != null:
 		return "fire"
 	if SnowPit.nearest_in_range(get_tree(), physics.pos) != null:
@@ -222,15 +320,18 @@ func use_item(id: String) -> void:
 	if not inventory.has(id):
 		EventBus.message.emit("%s yok" % ItemDB.display_name(id))
 		return
+	if id == ItemDB.MEAT and (mounted or (rest_state() != "fire" and rest_state() != "cabin")):
+		EventBus.message.emit("Eti pişirmek için ateş ya da kulübe gerekli")
+		return
 	var data: Dictionary = ItemDB.ITEMS[id]
 	if id == ItemDB.MEDKIT and health.current >= health.max_health:
 		EventBus.message.emit("Canın zaten dolu")
 		return
-	if id == ItemDB.FOOD and energy.current >= energy.max_energy and health.current >= health.max_health:
+	if id != ItemDB.MEDKIT and energy.current >= energy.max_energy and health.current >= health.max_health:
 		EventBus.message.emit("Tokluk: şimdi gerek yok")
 		return
 	inventory.take(id)
-	Sfx.play("eat" if id == ItemDB.FOOD else "pickup", -3.0)
+	Sfx.play("eat" if id != ItemDB.MEDKIT else "pickup", -3.0)
 	energy.restore(data["energy"])
 	health.heal(data["health"])
 	var parts: Array[String] = []
@@ -271,10 +372,15 @@ func try_light_fire() -> void:
 # ---------------------------------------------------------------- Döngü
 
 func _physics_process(delta: float) -> void:
-	var active := controls_enabled and not health.is_dead
+	_attack_cd -= delta
+	_attack_anim -= delta
 	_update_sound(delta)
+	_update_temperature(delta)
+	var active := controls_enabled and not health.is_dead
+	if active and Input.is_action_just_pressed("attack"):
+		attack()
 	if not mounted:
-		_rest(delta)
+		_on_foot(delta, active)
 		_update_visual(delta, 0.0)
 		return
 
@@ -288,13 +394,14 @@ func _physics_process(delta: float) -> void:
 		steer_in = signf(steer_in) * pow(absf(steer_in), 1.5)
 		brake = brake or Input.is_action_pressed("brake")
 		jump = Input.is_action_just_pressed("jump")
+		gas = Input.is_action_pressed("accelerate")
 		if jump and physics.grounded and not physics.is_crashed():
 			Sfx.play("jump", -6.0)
-		gas = Input.is_action_pressed("accelerate")
 	_steer = move_toward(_steer, steer_in, delta * 5.0)
 
 	physics.gas = gas
 	physics.fatigue = 1.0 if energy.is_empty() else 0.0
+	physics.shiver = temperature.shiver()
 	var obstacles := world.obstacles_near(physics.pos.z)
 	var dt := delta / SUBSTEPS
 	var was_grounded := physics.grounded
@@ -304,6 +411,94 @@ func _physics_process(delta: float) -> void:
 			_handle_event(e)
 	_spend_energy(delta, jump and was_grounded)
 	_update_visual(delta, _steer)
+
+
+## İnmişken: yürü, işi sürdür, dinlen.
+func _on_foot(delta: float, active: bool) -> void:
+	if action != "":
+		physics.vel = Vector3.ZERO
+		action_left -= delta
+		_work_sound_t -= delta
+		if _work_sound_t <= 0.0:
+			_work_sound_t = 0.6
+			Sfx.play("dig" if action == "dig" else "chop", -4.0)
+		if action_left <= 0.0:
+			_finish_action()
+		_last_pos = physics.pos
+		return
+
+	var move := Vector2.ZERO
+	if active:
+		move = TouchControls.walk_vec
+		move.x += Input.get_axis("steer_left", "steer_right")
+		move.y += Input.get_axis("brake", "accelerate")
+		move = move.limit_length(1.0)
+	if move.length() > 0.1:
+		var cam := get_viewport().get_camera_3d()
+		var fwd := Vector3(0, 0, 1)
+		if cam:
+			fwd = -cam.global_transform.basis.z
+			fwd.y = 0.0
+			fwd = fwd.normalized()
+		var right := fwd.cross(Vector3.UP).normalized()
+		var dir := (fwd * move.y + right * move.x).normalized() * move.length()
+		var v := dir * WALK_SPEED
+		physics.pos += v * delta
+		_push_out_of_obstacles()
+		physics.pos.y = terrain.height(physics.pos.x, physics.pos.z)
+		physics.vel = v
+		physics.heading = atan2(dir.x, dir.z)
+		_walk_phase += delta * 9.0
+	else:
+		physics.vel = Vector3.ZERO
+	_last_pos = physics.pos
+	_rest(delta)
+
+
+func _push_out_of_obstacles() -> void:
+	for o in world.obstacles_near(physics.pos.z):
+		var d := Vector2(physics.pos.x - o.x, physics.pos.z - o.y)
+		var min_d := o.z + 0.35
+		if d.length() < min_d and d.length() > 0.0001:
+			var n := d.normalized() * min_d
+			physics.pos.x = o.x + n.x
+			physics.pos.z = o.y + n.y
+
+
+func _rest(delta: float) -> void:
+	match rest_state():
+		"cabin":
+			health.heal(Cabin.HEAL_PER_SEC * delta)
+			energy.restore(Cabin.ENERGY_PER_SEC * delta)
+		"fire":
+			health.heal(Campfire.HEAL_PER_SEC * delta)
+			energy.restore(Campfire.ENERGY_PER_SEC * delta)
+		"pit":
+			health.heal(SnowPit.HEAL_PER_SEC * delta)
+			energy.restore(SnowPit.ENERGY_PER_SEC * delta)
+		_:
+			energy.restore(ENERGY_REST_PER_SEC * delta)
+
+
+## Vücut sıcaklığı: ısınma kaynakları ya da soğuk (hız = rüzgâr).
+func _update_temperature(delta: float) -> void:
+	if health.is_dead or not controls_enabled:
+		return
+	var cold := level_cold * float(Profile.jacket_model()["cold"])
+	if Cabin.nearest_in_range(get_tree(), physics.pos) != null and not mounted:
+		temperature.change(Cabin.WARM_PER_SEC * delta)
+	elif Campfire.nearest_in_range(get_tree(), physics.pos) != null:
+		temperature.change(FIRE_WARM * delta)
+	elif not mounted and SnowPit.nearest_in_range(get_tree(), physics.pos) != null:
+		temperature.change(PIT_WARM * delta)
+	elif mounted:
+		temperature.change(-(COLD_BASE + physics.speed() * COLD_PER_SPEED) * cold * delta)
+	else:
+		temperature.change(-COLD_RESTING * cold * delta)
+	if temperature.is_freezing():
+		health.damage(FREEZE_DAMAGE_PER_SEC * delta, "cold")
+	if temperature.current < 50.0:
+		EventBus.hint.emit("cold", "Üşüyorsun! Kulübede, ateş başında ya da çukurda ısın. Kalın mont üşümeyi azaltır")
 
 
 func _spend_energy(delta: float, jumped: bool) -> void:
@@ -316,32 +511,50 @@ func _spend_energy(delta: float, jumped: bool) -> void:
 		cost += ENERGY_GAS_PER_SEC * delta
 	if jumped:
 		cost += ENERGY_JUMP
+	cost *= 1.0 + temperature.shiver() * 0.5  # Titreyen vücut daha çok yakar
 	energy.drain(cost)
 	if energy.is_empty():
 		health.damage(EXHAUSTION_DAMAGE_PER_SEC * delta, "exhaustion")
+	if energy.current < 45.0:
+		EventBus.hint.emit("tired", "Enerjin azalıyor: Besin ye ya da dur, in, dinlen")
 
 
-func _rest(delta: float) -> void:
-	physics.vel = Vector3.ZERO
-	_last_pos = physics.pos
-	if action != "":
-		action_left -= delta
-		_work_sound_t -= delta
-		if _work_sound_t <= 0.0:
-			_work_sound_t = 0.6
-			Sfx.play("dig" if action == "dig" else "chop", -4.0)
-		if action_left <= 0.0:
-			_finish_action()
+func _handle_event(e: Dictionary) -> void:
+	match e["type"]:
+		"damage":
+			health.damage(e["amount"], e["source"])
+		"crash":
+			streak = 0
+			EventBus.player_crashed.emit(e["source"])
+		"trick":
+			EventBus.trick_landed.emit(e["name"])
+		"landed":
+			EventBus.player_landed.emit(e["impact"])
+		"air":
+			_reward_jump(e["height"], e["speed"], e["halves"])
+
+
+## Yükseklik, hız, dönüş ve seriye göre altın.
+func _reward_jump(height: float, speed: float, halves: int) -> void:
+	var gold := Shop.jump_reward(height, speed, halves, streak + 1)
+	if gold <= 0:
 		return
-	match rest_state():
-		"fire":
-			health.heal(Campfire.HEAL_PER_SEC * delta)
-			energy.restore(Campfire.ENERGY_PER_SEC * delta)
-		"pit":
-			health.heal(SnowPit.HEAL_PER_SEC * delta)
-			energy.restore(SnowPit.ENERGY_PER_SEC * delta)
-		_:
-			energy.restore(ENERGY_REST_PER_SEC * delta)
+	streak += 1
+	Profile.add_gold(gold)
+	var record := Profile.record_jump(height)
+	var parts: Array[String] = ["%.1f m" % height]
+	if halves > 0:
+		parts.append("%d°" % (halves * 180))
+	if streak >= 2:
+		parts.append("seri x%d" % streak)
+	if record:
+		parts.append("REKOR")
+	EventBus.jump_rewarded.emit(gold, height, "  ·  ".join(parts))
+
+
+func _downhill_heading() -> float:
+	var n := terrain.normal(physics.pos.x, physics.pos.z)
+	return atan2(n.x, n.z) if Vector2(n.x, n.z).length() > 0.01 else 0.0
 
 
 func _update_sound(delta: float) -> void:
@@ -352,23 +565,6 @@ func _update_sound(delta: float) -> void:
 	var target := clampf(-22.0 + spd * 0.6 + (6.0 if physics.braking else 0.0), -22.0, -3.0) if sliding else -60.0
 	_slide.volume_db = lerpf(_slide.volume_db, target, k)
 	_slide.pitch_scale = clampf(0.8 + spd / 40.0, 0.8, 1.5)
-
-
-func _handle_event(e: Dictionary) -> void:
-	match e["type"]:
-		"damage":
-			health.damage(e["amount"], e["source"])
-		"crash":
-			EventBus.player_crashed.emit(e["source"])
-		"trick":
-			EventBus.trick_landed.emit(e["name"])
-		"landed":
-			EventBus.player_landed.emit(e["impact"])
-
-
-func _downhill_heading() -> float:
-	var n := terrain.normal(physics.pos.x, physics.pos.z)
-	return atan2(n.x, n.z) if Vector2(n.x, n.z).length() > 0.01 else 0.0
 
 
 # ---------------------------------------------------------------- Görsel
@@ -405,33 +601,33 @@ func _update_visual(delta: float, steer: float) -> void:
 	_crouch = lerpf(_crouch, crouch_t, k)
 	_fall_tilt = lerpf(_fall_tilt, 1.35 if down else 0.0, 1.0 - exp(-9.0 * delta))
 
-	var sled := Profile.ride == "sled"
+	var sled := Profile.riding_sled()
 	if mounted and sled:
 		# Kızakta oturur, yüzü ileri bakar.
 		_rider.position = Vector3(0, -0.42 - _crouch * 0.3, -0.1)
 		_rider.rotation = Vector3(-_lean * 0.8 + _fall_tilt, -PI * 0.5, -_pitch * 0.4)
-		_sled.position = Vector3.ZERO
-		_sled.rotation = Vector3.ZERO
 	elif mounted:
 		_rider.position = Vector3(0, -_crouch, 0)
 		_rider.rotation = Vector3(_pitch, 0.0, _lean + _fall_tilt)
-		_board.position = Vector3(0, 0.03, 0)
-		_board.rotation = Vector3.ZERO
 	else:
-		# İnmiş: tahta / kızak yanda, karakter ayakta.
-		_rider.position = Vector3.ZERO
-		_rider.rotation = Vector3(0, PI * 0.5, _fall_tilt)
-		_board.position = Vector3(0.9, 0.35, 0.2)
-		_board.rotation = Vector3(0, 0, 1.2)
-		_sled.position = Vector3(1.3, 0, 0)
-		_sled.rotation = Vector3(0, 0.4, 0)
-	_tool.visible = action != ""
+		# İnmiş: ayakta, yürürken hafif sallanır. Tahta / kızak bırakıldığı yerde.
+		var walking := physics.vel.length() > 0.5
+		_rider.position = Vector3(0, absf(sin(_walk_phase)) * 0.06 if walking else 0.0, 0)
+		_rider.rotation = Vector3(0, -PI * 0.5, _fall_tilt)
+		_ride_root.global_transform = _parked
+
+	_tool.visible = action != "" or _attack_anim > 0.0
 	_shovel_mesh.visible = action == "dig"
 	_axe_mesh.visible = action == "chop"
+	_weapon_mesh.visible = action == "" and _attack_anim > 0.0
 	if action != "":
 		var swing := sin(Time.get_ticks_msec() * 0.009) * 0.7
 		_arms.rotation.x = PI * 0.5 + swing
 		_tool.rotation.x = swing
+	elif _attack_anim > 0.0:
+		var t := 1.0 - _attack_anim / 0.3
+		_arms.rotation.x = lerpf(-1.2, 1.4, t)
+		_tool.rotation.x = lerpf(-1.2, 1.4, t)
 	elif not mounted:
 		_arms.rotation.x = PI * 0.5  # Ayaktayken kollar aşağıda
 	else:
@@ -445,12 +641,36 @@ func _build_visual() -> void:
 	var jacket := _mat(Color(0.95, 0.42, 0.08))
 	var pants := _mat(Color(0.12, 0.15, 0.28))
 	var helmet := _mat(Color(0.95, 0.95, 0.97))
-	var board := _mat(Color(0.8, 0.1, 0.15))
 	var skin := _mat(Color(0.86, 0.68, 0.55))
+	var wood := _mat(Color(0.55, 0.33, 0.16))
+	var metal := _mat(Color(0.25, 0.25, 0.28))
 
+	# Sürüş aracı: inince bırakıldığı yerde kalır.
+	_ride_root = Node3D.new()
+	_ride_root.name = "Ride"
+	add_child(_ride_root)
 	var board_mesh := BoxMesh.new()
 	board_mesh.size = Vector3(0.3, 0.05, 1.55)
-	_board = _part(self, board_mesh, board, Vector3(0, 0.03, 0))
+	_board = _part(_ride_root, board_mesh, _mat(Color(0.8, 0.1, 0.15)), Vector3(0, 0.03, 0))
+
+	_sled = Node3D.new()
+	_ride_root.add_child(_sled)
+	for side in [-0.3, 0.3]:
+		var run := BoxMesh.new()
+		run.size = Vector3(0.06, 0.06, 1.7)
+		_part(_sled, run, metal, Vector3(side, 0.03, 0))
+		var post := BoxMesh.new()
+		post.size = Vector3(0.06, 0.18, 0.06)
+		_part(_sled, post, wood, Vector3(side, 0.12, 0.5))
+		_part(_sled, post, wood, Vector3(side, 0.12, -0.5))
+	var seat := BoxMesh.new()
+	seat.size = Vector3(0.72, 0.06, 1.3)
+	_part(_sled, seat, wood, Vector3(0, 0.22, 0))
+	var nose := BoxMesh.new()
+	nose.size = Vector3(0.66, 0.06, 0.35)
+	var nm := _part(_sled, nose, wood, Vector3(0, 0.3, 0.8))
+	nm.rotation.x = -0.7
+	_sled.visible = false
 
 	_rider = Node3D.new()
 	_rider.name = "Rider"
@@ -474,29 +694,7 @@ func _build_visual() -> void:
 	hat.height = 0.18
 	_part(_rider, hat, helmet, Vector3(0, 1.66, 0))
 
-	# Kızak: iki kızak demiri, oturak ve kıvrık ön.
-	var wood := _mat(Color(0.55, 0.33, 0.16))
-	var metal := _mat(Color(0.25, 0.25, 0.28))
-	_sled = Node3D.new()
-	add_child(_sled)
-	for side in [-0.3, 0.3]:
-		var run := BoxMesh.new()
-		run.size = Vector3(0.06, 0.06, 1.7)
-		_part(_sled, run, metal, Vector3(side, 0.03, 0))
-		var post := BoxMesh.new()
-		post.size = Vector3(0.06, 0.18, 0.06)
-		_part(_sled, post, wood, Vector3(side, 0.12, 0.5))
-		_part(_sled, post, wood, Vector3(side, 0.12, -0.5))
-	var seat := BoxMesh.new()
-	seat.size = Vector3(0.72, 0.06, 1.3)
-	_part(_sled, seat, wood, Vector3(0, 0.22, 0))
-	var nose := BoxMesh.new()
-	nose.size = Vector3(0.66, 0.06, 0.35)
-	var nm := _part(_sled, nose, wood, Vector3(0, 0.3, 0.8))
-	nm.rotation.x = -0.7
-	_sled.visible = false
-
-	# Elde tutulan alet (kürek / balta)
+	# Elde tutulan alet (kürek / balta / silah)
 	_tool = Node3D.new()
 	_tool.position = Vector3(0, 1.0, 0.45)
 	_rider.add_child(_tool)
@@ -516,6 +714,13 @@ func _build_visual() -> void:
 	var head_b := BoxMesh.new()
 	head_b.size = Vector3(0.05, 0.14, 0.24)
 	_part(_axe_mesh, head_b, metal, Vector3(0, -0.6, 0.08))
+	_weapon_mesh = Node3D.new()
+	_tool.add_child(_weapon_mesh)
+	var stick := CylinderMesh.new()
+	stick.top_radius = 0.035
+	stick.bottom_radius = 0.045
+	stick.height = 1.3
+	_part(_weapon_mesh, stick, wood, Vector3(0, -0.45, 0))
 	_tool.visible = false
 
 	_spray = CPUParticles3D.new()

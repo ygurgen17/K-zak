@@ -12,42 +12,58 @@ Karlı bir dağın zirvesinden snowboard ile inerken hayatta kalmaya çalıştı
 | GAZ | W / ↑ / Shift | Hızlanma (enerji harcar) |
 | FREN | S / ↓ | Yavaşlama |
 | ZIPLA | Boşluk | Zıplama (dururken: itme) |
+| VUR | F / E | Silahla vur |
+| Sol çubuk (inmişken) | W A S D | Yürü |
 | İN / BİN | – | Durunca tahtadan in, mola ver |
 | Besin / Can / Çakmak | – | Envanterden ye, iyileş, ateş yak |
 | II / Geri tuşu | Esc | Duraklat |
 
 ## Bölümler
 
-1. **Zirve** – gündüz, seyrek orman
-2. **Karanlık Orman** – gün batımı, sık orman, daha fazla kurt ve ayı
+1. **Zirve**: gündüz, seyrek orman
+2. **Karanlık Orman**: gün batımı, sık orman, daha çok kurt ve ayı, daha soğuk
+3. **Yeti Kaçışı**: gece; arkadan Yeti kovalar, önde ağaç arkasında pusu kurtları
 
-Can, enerji ve çanta bir sonraki bölüme taşınır. Duraklat menüsünden istediğin bölüme geçebilirsin.
-
-## Market, altın ve ekipman
-
-- Yolda **altın** sıraları var; bölüm sonunda ödül altını verilir. Altın, çanta, ekipman ve geliştirmeler cihaza kaydedilir.
-- **Market** (duraklat menüsü veya bölüm sonu): Besin 15, Çakmak 20, Odun 10, İlk yardım 30 altın.
-- **Ekipman:** Snowboard (başlangıç), Kızak (120, yavaş ama devrilmez), Balta (60, odun keser), Kürek (başlangıç).
-- **Geliştirme:** Enerji (+25 maks.), Güç (gaz ve iş hızı), Snowboard, Kızak, Balta (+1 odun), Kürek (hızlı kazma).
-
-## Kamp
-
-Dur → **İN** → **KAZ** (kürekle kar çukuru) → **ATEŞ YAK** (çakmak + odun). Ağacın dibindeysen **ODUN KES** (balta gerekir).
-
-| Durum | Enerji | Can |
-|---|---|---|
-| Sadece durmak | +1/sn | – |
-| Kar çukuru | +3/sn | +0,8/sn |
-| Çukurda ateş | +7/sn | +3/sn |
-
-Çukur kazmadan ateş yanmaz. Sesler ayarlardan açılıp kapatılabilir.
+Bir bölümü bitirince sonraki açılır. Her bölümde 3 **dağ kulübesi** var: kontrol noktası (bayılınca oradan devam), mini market, güvenli dinlenme ve ısınma.
 
 ## Hayatta kalma
 
-- **Enerji** kaydıkça, gaz verdikçe ve zıpladıkça azalır. Biterse yavaşlarsın ve canın erir.
-- Yolda ışık sütunlu eşyalar: **Besin** (+35 enerji, +10 can), **İlk yardım** (+40 can), **Çakmak**.
-- **Kurtlar** (sürü hâlinde) ve **ayılar** yaklaşınca kovalar. Onlardan hızlı kayarsan ısıramazlar; yavaşlar, düşer ya da durursan saldırırlar. Ateşten korkarlar.
-- Normal zıplamalar can götürmez; yalnızca çok sert inişler ve hızlı çarpmalar zarar verir.
+- **Can, Enerji, Sıcaklık.** Kayarken üşürsün (hız = rüzgâr); kalın mont üşümeyi azaltır. Sıcaklık 30'un altında titreme başlar, dönüş zorlaşır; 0'da can gider.
+- **Isınma ve dinlenme:**
+
+| Yer | Enerji | Can | Isınma |
+|---|---|---|---|
+| Açıkta durmak | +1/sn | – | yavaş üşür |
+| Kar çukuru | +3/sn | +0,8/sn | +0,8/sn |
+| Çukurda ateş | +7/sn | +3/sn | +4/sn |
+| Kulübe | +8/sn | +4/sn | +6/sn |
+
+- Dur → **İN** → yürü → **KAZ** → **ATEŞ YAK** (çakmak + odun). **ODUN KES** için balta gerekir. Tahtaya geri yürüyüp **BİN**.
+- **Et** yalnızca ateşte ya da kulübede pişirilip yenir (+50 enerji, +20 can).
+
+## Hayvanlar ve dövüş
+
+- **VUR** ile silahla vur. Sopa (hasar 1), Buz baltası (2), Mızrak (3, uzun menzil).
+- **Kurt** (2 can): hızla çarparsan devrilir. Senden hızlı kayamaz; yavaşlarsan ısırır.
+- **Ayı** (6 can): çarparsan sen düşersin.
+- **Geyik / karaca**: saldırmaz, sesten kaçar (hız, gaz, sert iniş). Çarparsan ikiniz de devrilirsiniz.
+- **Yeti**: silah işlemez, sadece kaçılır. Kulübede ve ateş başında güvendesin.
+- Hayvanlar ateşten ve kulübeden korkar. Devrilen hayvandan altın ve et düşer.
+
+## Altın ve market
+
+- Yolda altın sıraları, bölüm sonu ödülü (100 / 200 / 300) ve **zıplama ödülü**:
+  - 40 km/sa üstünde kalkış şart. 2 m: 10 · 4 m: 25 · 6 m: 50 · 8 m: 100 altın.
+  - Dönüş çarpanı: 180° ×1,5 · 360° ×2 · 720° ×4. Düşmeden seri: ×1,5 / ×2 / ×3.
+  - Her üçüncü rampa büyük (arkasında çukur): yüksek uçuş için.
+- **Market** (menü, duraklat, kulübe, bölüm sonu):
+  - Çanta: Besin 30 · Çakmak 40 · Odun 20 · İlk yardım 60
+  - Sürüş: Ahşap / Karbon (800) / Pro (2000) snowboard; Tahta (600) / Metal (1200) / Yarış (2500) kızak
+  - Mont: İnce / Kışlık (500) / Kutup (1500)
+  - Silah: Sopa / Buz baltası (700) / Mızrak (1600)
+  - Alet: Balta (300), Kürek (başlangıç)
+  - Geliştirme: Enerji, Güç, Balta, Kürek
+- Her şey cihaza kaydedilir. Ayarlardan ses ve ipuçları açılıp kapanır.
 
 ## Durum: Aşama 1 – Oynanabilir prototip
 

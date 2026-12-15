@@ -1,18 +1,24 @@
 extends Node
-## Kalıcı oyuncu profili: altın, çanta, ekipman, geliştirmeler, ayarlar.
-## user://profile.cfg dosyasına kaydedilir; uygulama kapanınca kaybolmaz.
+## Kalıcı oyuncu profili: altın, çanta, ekipman, geliştirmeler, açık bölümler,
+## rekorlar, ipuçları ve ayarlar. user://profile.cfg dosyasına kaydedilir.
 
 signal changed
 
 const PATH := "user://profile.cfg"
-const RIDES := ["snowboard", "sled"]
 
 var gold := 0
 ## Çanta (oyun içi envanter bununla aynı sözlüğü kullanır).
 var inventory := {}
+## Sahip olunan modeller ve aletler: id -> true
 var owned := {}
+## Kuşanılan modeller: yuva -> model id
+var equipped := {}
 var upgrades := {}
-var ride := "snowboard"
+## Açılmış en yüksek bölüm (0 tabanlı).
+var unlocked := 0
+var best_jump := 0.0
+var hints_seen := {}
+var hints_on := true
 var sound_on := true
 ## Testlerde false: diske yazılmaz.
 var persist := true
@@ -24,7 +30,7 @@ var _save_timer := 0.0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var args := OS.get_cmdline_user_args()
-	if "--autoplay" in args or "--scenario" in args:
+	if "--autoplay" in args or "--scenario" in args or "--yetitest" in args or "--shots2" in args:
 		persist = false
 	_defaults()
 	if persist:
@@ -34,10 +40,14 @@ func _ready() -> void:
 
 func _defaults() -> void:
 	gold = 0
-	inventory = {ItemDB.FOOD: 2, ItemDB.MEDKIT: 0, ItemDB.LIGHTER: 1, ItemDB.WOOD: 1}
-	owned = {"snowboard": true, "shovel": true, "sled": false, "axe": false}
-	upgrades = {"energy": 0, "power": 0, "snowboard": 0, "sled": 0, "axe": 0, "shovel": 0}
-	ride = "snowboard"
+	inventory = {ItemDB.FOOD: 2, ItemDB.MEDKIT: 0, ItemDB.LIGHTER: 1, ItemDB.WOOD: 1, ItemDB.MEAT: 0}
+	owned = {"board_wood": true, "jacket_thin": true, "weapon_stick": true, "shovel": true}
+	equipped = Shop.DEFAULTS.duplicate()
+	upgrades = {"energy": 0, "power": 0, "axe": 0, "shovel": 0}
+	unlocked = 0
+	best_jump = 0.0
+	hints_seen = {}
+	hints_on = true
 	sound_on = true
 
 
@@ -48,9 +58,28 @@ func _load() -> void:
 	gold = cfg.get_value("p", "gold", gold)
 	_merge(inventory, cfg.get_value("p", "inventory", {}))
 	_merge(owned, cfg.get_value("p", "owned", {}))
+	_merge(equipped, cfg.get_value("p", "equipped", {}))
 	_merge(upgrades, cfg.get_value("p", "upgrades", {}))
-	ride = cfg.get_value("p", "ride", ride)
+	unlocked = cfg.get_value("p", "unlocked", unlocked)
+	best_jump = cfg.get_value("p", "best_jump", best_jump)
+	_merge(hints_seen, cfg.get_value("p", "hints_seen", {}))
+	hints_on = cfg.get_value("p", "hints_on", hints_on)
 	sound_on = cfg.get_value("p", "sound_on", sound_on)
+	_migrate_old()
+
+
+## Eski sürüm kayıtlarını yeni model sistemine çevirir.
+func _migrate_old() -> void:
+	if owned.get("sled", false):
+		owned["sled_wood"] = true
+	owned.erase("sled")
+	owned.erase("snowboard")
+	for slot: String in Shop.DEFAULTS:
+		var id: String = equipped.get(slot, "")
+		if not Shop.MODELS.has(id) or not owned.get(id, false):
+			equipped[slot] = Shop.DEFAULTS[slot]
+	for k in ["snowboard", "sled"]:
+		upgrades.erase(k)
 
 
 static func _merge(into: Dictionary, from: Dictionary) -> void:
@@ -66,8 +95,12 @@ func save_now() -> void:
 	cfg.set_value("p", "gold", gold)
 	cfg.set_value("p", "inventory", inventory)
 	cfg.set_value("p", "owned", owned)
+	cfg.set_value("p", "equipped", equipped)
 	cfg.set_value("p", "upgrades", upgrades)
-	cfg.set_value("p", "ride", ride)
+	cfg.set_value("p", "unlocked", unlocked)
+	cfg.set_value("p", "best_jump", best_jump)
+	cfg.set_value("p", "hints_seen", hints_seen)
+	cfg.set_value("p", "hints_on", hints_on)
 	cfg.set_value("p", "sound_on", sound_on)
 	cfg.save(PATH)
 
@@ -92,6 +125,24 @@ func _notification(what: int) -> void:
 			save_now()
 
 
+# ---------------------------------------------------------------- Kuşanılan
+
+func ride_model() -> Dictionary:
+	return Shop.model(equipped["ride"])
+
+
+func riding_sled() -> bool:
+	return Shop.is_sled(equipped["ride"])
+
+
+func jacket_model() -> Dictionary:
+	return Shop.model(equipped["jacket"])
+
+
+func weapon_model() -> Dictionary:
+	return Shop.model(equipped["weapon"])
+
+
 # ---------------------------------------------------------------- Altın
 
 func add_gold(amount: int) -> void:
@@ -114,8 +165,7 @@ func _pay(price: int) -> bool:
 # ---------------------------------------------------------------- Market
 
 func buy_item(id: String) -> bool:
-	var price: int = Shop.item_price(id)
-	if not _pay(price):
+	if not _pay(Shop.item_price(id)):
 		return false
 	inventory[id] = inventory.get(id, 0) + 1
 	mark_changed()
@@ -123,15 +173,29 @@ func buy_item(id: String) -> bool:
 	return true
 
 
-func buy_equipment(id: String) -> bool:
+## Model ya da alet satın alır. Model alınınca hemen kuşanılır.
+func buy(id: String) -> bool:
 	if owned.get(id, false):
 		return false
-	if not _pay(Shop.equipment_price(id)):
+	var price: int = Shop.MODELS[id]["price"] if Shop.MODELS.has(id) else Shop.TOOLS[id]["price"]
+	if not _pay(price):
 		return false
 	owned[id] = true
+	if Shop.MODELS.has(id):
+		equipped[Shop.MODELS[id]["slot"]] = id
 	mark_changed()
 	EventBus.purchased.emit(id)
 	return true
+
+
+func equip(id: String) -> void:
+	if not owned.get(id, false) or not Shop.MODELS.has(id):
+		return
+	var slot: String = Shop.MODELS[id]["slot"]
+	if equipped[slot] == id:
+		return
+	equipped[slot] = id
+	mark_changed()
 
 
 func upgrade_level(id: String) -> int:
@@ -144,7 +208,7 @@ func upgrade(id: String) -> bool:
 	if lvl >= info["max"]:
 		return false
 	if info.has("requires") and not owned.get(info["requires"], false):
-		EventBus.message.emit("Önce %s satın al" % Shop.EQUIPMENT[info["requires"]]["name"])
+		EventBus.message.emit("Önce %s satın al" % Shop.TOOLS[info["requires"]]["name"])
 		return false
 	if not _pay(Shop.upgrade_price(id, lvl)):
 		return false
@@ -154,10 +218,35 @@ func upgrade(id: String) -> bool:
 	return true
 
 
-func select_ride(id: String) -> void:
-	if not owned.get(id, false) or ride == id:
-		return
-	ride = id
+# ---------------------------------------------------------------- İlerleme
+
+func unlock_level(index: int) -> void:
+	if index > unlocked:
+		unlocked = index
+		mark_changed()
+
+
+func record_jump(height: float) -> bool:
+	if height > best_jump:
+		best_jump = height
+		mark_changed()
+		return true
+	return false
+
+
+## İpucu daha önce gösterilmediyse true döner ve gösterildi olarak işaretler.
+func take_hint(id: String) -> bool:
+	if not hints_on or hints_seen.get(id, false):
+		return false
+	hints_seen[id] = true
+	mark_changed()
+	return true
+
+
+func set_hints(on: bool) -> void:
+	hints_on = on
+	if on:
+		hints_seen = {}
 	mark_changed()
 
 

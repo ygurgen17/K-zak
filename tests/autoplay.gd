@@ -24,6 +24,10 @@ func _ready() -> void:
 		elif a.begins_with("--shots="):
 			shots_dir = a.split("=")[1]
 	main = get_parent()
+	EventBus.jump_rewarded.connect(func(g: int, h: float, info: String) -> void: print("  ZIPLAMA +%d altın  %s" % [g, info]))
+	EventBus.player_damaged.connect(func(amount: float, source: String) -> void:
+		var pl: Player = main.player
+		print("  hasar %-10s %5.1f  z=%.0f hız=%.0f" % [source, amount, pl.physics.pos.z, pl.physics.speed() * 3.6]))
 	EventBus.player_crashed.connect(func(s: String) -> void:
 		_crashes += 1
 		var b: BoardPhysics = main.player.physics
@@ -32,7 +36,7 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if main.state == 0:  # yükleniyor
+	if main.state != main.State.PLAYING and main.state != main.State.ENDED:
 		return
 	_t += delta
 	var p: Player = main.player
@@ -46,8 +50,8 @@ func _physics_process(delta: float) -> void:
 		_shot_times.pop_front()
 		var img := get_viewport().get_texture().get_image()
 		img.save_png("%s/shot_%02d.png" % [shots_dir, int(_t)])
-	if _t >= seconds or main.state == 2:
-		print("SONUÇ: durum=%s z=%.0f can=%.1f düşüş=%d en uzun hava=%.2fs numaralar=%s süre=%.1fs" % [["yükleniyor", "oynanıyor", "bitti"][main.state], p.physics.pos.z, p.health.current, _crashes, _air_max, _tricks, main.run_time])
+	if _t >= seconds or main.state == main.State.ENDED:
+		print("SONUÇ: durum=%s z=%.0f can=%.1f sıcaklık=%.0f altın=%d düşüş=%d en uzun hava=%.2fs numaralar=%s süre=%.1fs" % [["yükleniyor", "menü", "oynanıyor", "bitti"][main.state], p.physics.pos.z, p.health.current, p.temperature.current, Profile.gold, _crashes, _air_max, _tricks, main.run_time])
 		get_tree().quit()
 
 
@@ -81,6 +85,30 @@ func _drive(p: Player, delta: float) -> void:
 		Input.action_press("brake")
 	else:
 		Input.action_release("brake")
+	# Tehlike: kovalayan hayvan yakınsa gaz ver, çok yakınsa vur.
+	var threat := false
+	var close := false
+	for a in main.wildlife.animals:
+		if not is_instance_valid(a) or a.is_dead() or a.kind == Animal.Kind.DEER:
+			continue
+		var d := Vector2(a.position.x - b.pos.x, a.position.z - b.pos.z).length()
+		if a.state == "chase" and d < 30.0:
+			threat = true
+		if d < 3.0:
+			close = true
+	if (threat or (main.yeti and main.yeti.distance < 60.0)) and b.speed() < 20.0:
+		Input.action_press("accelerate")
+	else:
+		Input.action_release("accelerate")
+	if close:
+		Input.action_press("attack")
+	else:
+		Input.action_release("attack")
+	# Yeme / iyileşme (gerçek oyuncu gibi)
+	if p.energy.current < 30.0 and p.inventory.has(ItemDB.FOOD):
+		p.use_item(ItemDB.FOOD)
+	if p.health.current < 40.0 and p.inventory.has(ItemDB.MEDKIT):
+		p.use_item(ItemDB.MEDKIT)
 	_jump_cooldown -= delta
 	if b.grounded and b.speed() < 1.0 and _jump_cooldown <= 0.0:
 		Input.action_press("jump")

@@ -13,6 +13,8 @@ const START_Z := -40.0      ## Üretimin başladığı nokta (başlangıcın ark
 ## Rampa (kicker) uzunluğu ve dudak sonrası düşüş mesafesi.
 const KICKER_RAMP := 13.0
 const KICKER_DROP := 1.5
+const BIG_DIP_LEN := 38.0
+const BIG_DIP_DEPTH := 3.5
 
 var seed_value: int
 ## Her rampa: x, z (dudak), yükseklik, yarı genişlik
@@ -46,7 +48,9 @@ func _place_kickers() -> void:
 	var z := 170.0
 	while z < LENGTH - 150.0:
 		var x := center_x(z) + rng.randf_range(-45.0, 45.0)
-		kickers.append(Vector4(x, z, rng.randf_range(2.0, 3.2), 6.0))
+		# Her üçüncü rampa büyük: yüksek zıplama ödülleri için.
+		var big := kickers.size() % 3 == 2
+		kickers.append(Vector4(x, z, rng.randf_range(4.2, 5.0) if big else rng.randf_range(2.2, 3.4), 7.0 if big else 6.0))
 		z += rng.randf_range(150.0, 230.0)
 
 
@@ -107,7 +111,8 @@ func _kicker_height(x: float, z: float) -> float:
 	var total := 0.0
 	for k in kickers:
 		var u := z - k.y
-		if u < -KICKER_RAMP or u > KICKER_DROP:
+		var big := k.w >= 7.0
+		if u < -KICKER_RAMP or u > (KICKER_DROP + BIG_DIP_LEN if big else KICKER_DROP):
 			continue
 		var dx := absf(x - k.x)
 		if dx > k.w + 2.0:
@@ -117,7 +122,10 @@ func _kicker_height(x: float, z: float) -> float:
 		if u <= 0.0:
 			var t := (u + KICKER_RAMP) / KICKER_RAMP
 			h = k.z * t * t
-		else:
+		elif u <= KICKER_DROP:
 			h = k.z * (1.0 - u / KICKER_DROP)
+		else:
+			# Büyük rampa: dudaktan sonra kar çukuru (yüksek uçuş, yumuşak iniş)
+			h = -BIG_DIP_DEPTH * sin(PI * (u - KICKER_DROP) / BIG_DIP_LEN)
 		total += h * wx
 	return total

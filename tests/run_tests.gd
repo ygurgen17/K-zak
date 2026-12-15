@@ -21,6 +21,8 @@ func _init() -> void:
 	test_normal_jump_no_damage()
 	test_inventory()
 	test_shop_prices()
+	test_jump_reward()
+	test_temperature()
 	print("\n%d test, %d hata" % [_count, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -244,6 +246,31 @@ func test_inventory() -> void:
 
 func test_shop_prices() -> void:
 	print("Market")
-	check(Shop.upgrade_price("energy", 0) == 50 and Shop.upgrade_price("energy", 2) == 150, "geliştirme fiyatı seviyeyle artıyor")
+	check(Shop.upgrade_price("energy", 0) == 250 and Shop.upgrade_price("energy", 2) == 750, "geliştirme fiyatı seviyeyle artıyor")
 	check(Shop.item_price(ItemDB.WOOD) < Shop.item_price(ItemDB.LIGHTER), "odun çakmaktan ucuz")
-	check(Shop.EQUIPMENT["shovel"]["price"] == 0, "kürek başlangıçta var")
+	check(Shop.TOOLS["shovel"]["price"] == 0, "kürek başlangıçta var")
+	for slot: String in Shop.SLOTS:
+		var ids := Shop.models_in(slot)
+		check(ids.size() == 3 and Shop.MODELS[ids[0]]["price"] == 0 or slot == "ride", "%s: 3 model, ilki bedava" % slot)
+	check(Shop.models_in("ride").size() == 6, "6 sürüş modeli (3 snowboard + 3 kızak)")
+
+
+func test_jump_reward() -> void:
+	print("Zıplama ödülü")
+	check(Shop.jump_reward(1.5, 20.0, 0, 1) == 0, "alçak zıplama ödülsüz")
+	check(Shop.jump_reward(3.0, 8.0, 0, 1) == 0, "yavaş zıplama ödülsüz")
+	check(Shop.jump_reward(2.5, 15.0, 0, 1) == 10, "2 m: 10 altın")
+	check(Shop.jump_reward(6.5, 15.0, 2, 3) == 200, "6 m + 360° + seri 3: 200 altın")
+	check(Shop.jump_reward(8.5, 15.0, 4, 5) == 1200, "8 m + 720° + seri 5: 1200 altın")
+
+
+func test_temperature() -> void:
+	print("Sıcaklık")
+	var tc := TemperatureComponent.new()
+	tc.change(-80.0)
+	check(is_equal_approx(tc.current, 20.0) and tc.shiver() > 0.3, "soğukta titreme başlıyor")
+	tc.change(-50.0)
+	check(tc.is_freezing() and tc.current == 0.0, "donma sınırı 0")
+	tc.change(500.0)
+	check(tc.current == TemperatureComponent.MAX and tc.shiver() == 0.0, "ısınınca titreme biter")
+	tc.free()

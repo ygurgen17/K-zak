@@ -73,24 +73,33 @@ func _refresh() -> void:
 
 	_section("Çanta")
 	for id: String in Shop.ITEM_PRICES:
-		var price := Shop.item_price(id)
+		var price: int = Shop.item_price(id)
 		_row(ItemDB.display_name(id), "Sende: %d" % Profile.inventory.get(id, 0),
 			"Al  %d" % price, Profile.can_afford(price), func() -> void: Profile.buy_item(id))
 
-	_section("Ekipman")
-	for id: String in Shop.EQUIPMENT:
-		var eq: Dictionary = Shop.EQUIPMENT[id]
-		var owned: bool = Profile.owned.get(id, false)
-		if owned and id in Profile.RIDES:
-			var using := Profile.ride == id
-			_row(eq["name"], eq["desc"], "Kullanılıyor" if using else "Kullan", not using,
-				func() -> void: Profile.select_ride(id))
-		elif owned:
-			_row(eq["name"], eq["desc"], "Sende", false, Callable())
+	for slot: String in Shop.SLOTS:
+		_section(Shop.SLOTS[slot])
+		for id in Shop.models_in(slot):
+			var m: Dictionary = Shop.MODELS[id]
+			var owned: bool = Profile.owned.get(id, false)
+			if owned:
+				var using: bool = Profile.equipped[slot] == id
+				_row(m["name"], m["desc"], "Kullanılıyor" if using else "Kullan", not using,
+					func() -> void: Profile.equip(id))
+			else:
+				var price: int = m["price"]
+				_row(m["name"], m["desc"], "Al  %d" % price, Profile.can_afford(price),
+					func() -> void: Profile.buy(id))
+
+	_section("Aletler")
+	for id: String in Shop.TOOLS:
+		var t: Dictionary = Shop.TOOLS[id]
+		if Profile.owned.get(id, false):
+			_row(t["name"], t["desc"], "Sende", false, Callable())
 		else:
-			var price: int = eq["price"]
-			_row(eq["name"], eq["desc"], "Al  %d" % price, Profile.can_afford(price),
-				func() -> void: Profile.buy_equipment(id))
+			var price: int = t["price"]
+			_row(t["name"], t["desc"], "Al  %d" % price, Profile.can_afford(price),
+				func() -> void: Profile.buy(id))
 
 	_section("Geliştirme")
 	for id: String in Shop.UPGRADES:
@@ -103,7 +112,7 @@ func _refresh() -> void:
 		elif up.has("requires") and not Profile.owned.get(up["requires"], false):
 			_row(up["name"], sub, "Önce satın al", false, Callable())
 		else:
-			var price := Shop.upgrade_price(id, lvl)
+			var price: int = Shop.upgrade_price(id, lvl)
 			_row(up["name"], sub, "Geliştir  %d" % price, Profile.can_afford(price),
 				func() -> void: Profile.upgrade(id))
 
