@@ -97,5 +97,28 @@ func _run() -> void:
 	await _wait(1.5)
 	check(main.pickups.remaining() == before - 1 and _picked >= 1, "üzerinden geçince eşya toplandı")
 
+	# 6) Kurt: dururken saldırır, ateşten kaçar
+	Input.action_press("brake")
+	await _wait(4.0)
+	Input.action_release("brake")
+	p.toggle_mount()
+	check(not p.mounted, "mola için indi")
+	p.health.heal(100.0)
+	var pp := p.physics.pos
+	var wolf: Animal = main.wildlife.spawn(Animal.Kind.WOLF, pp + Vector3(12, 0, 4))
+	var hp_w: float = p.health.current
+	await _wait(4.0)
+	check(p.health.current < hp_w, "kurt yetişip saldırdı (%.0f → %.0f)" % [hp_w, p.health.current])
+	check(_msgs.has("Kurt saldırdı! -7 can"), "saldırı bildirimi gösterildi")
+	var fire := Campfire.new()
+	main.add_child(fire)
+	fire.global_position = pp + Vector3(0, 0, 1.5)
+	await _wait(1.0)
+	var hp_f: float = p.health.current
+	await _wait(3.0)
+	check(wolf.state == "flee" or wolf.state == "return", "kurt ateşten kaçıyor (%s)" % wolf.state)
+	check(p.health.current >= hp_f, "ateş başında saldırı yok")
+	check(main.wildlife.animals.size() > 5, "pistte hayvanlar var (%d)" % main.wildlife.animals.size())
+
 	print("SENARYO: %d hata" % _fails)
 	get_tree().quit(1 if _fails > 0 else 0)

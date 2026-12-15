@@ -4,6 +4,7 @@ extends CanvasLayer
 ## yükleme ekranı, duraklatma ve oyun sonu panelleri.
 
 signal restart_requested
+signal level_requested(index: int)
 
 var touch: TouchControls
 
@@ -31,6 +32,7 @@ var _end_panel: Control
 var _end_title: Label
 var _end_body: Label
 var _trick_tween: Tween
+var _level_label: Label
 
 
 func _ready() -> void:
@@ -69,8 +71,19 @@ func hide_loading() -> void:
 	_loading.visible = false
 
 
-func show_end(title: String, body: String) -> void:
+func set_level_name(text: String) -> void:
+	_level_label.text = text
+
+
+## Oyun sonu paneli. buttons: [[metin, Callable], ...]
+func show_end(title: String, body: String, buttons: Array) -> void:
 	touch.visible = false
+	var box: VBoxContainer = _end_panel.get_meta("box")
+	for c in box.get_children():
+		if c is Button:
+			c.queue_free()
+	for entry: Array in buttons:
+		box.add_child(_make_button(entry[0], entry[1]))
 	_end_title.text = title
 	_end_body.text = body
 	_end_body.visible = true
@@ -291,8 +304,11 @@ func _build() -> void:
 	pause_btn.pressed.connect(_toggle_pause)
 	_game_root.add_child(pause_btn)
 
-	_pause_panel = _panel("Duraklatıldı", "", [["Devam et", func() -> void: _set_paused(false)], ["Yeniden başla", _restart]])
-	_end_panel = _panel("", "", [["Tekrar oyna", _restart]])
+	var pause_buttons: Array = [["Devam et", func() -> void: _set_paused(false)], ["Yeniden başla", _restart]]
+	for i in GameSession.LEVELS.size():
+		pause_buttons.append([GameSession.LEVELS[i]["name"], func() -> void: level_requested.emit(i)])
+	_pause_panel = _panel("Duraklatıldı", "", pause_buttons)
+	_end_panel = _panel("", "", [])
 	_end_title = _end_panel.get_meta("title")
 	_end_body = _end_panel.get_meta("body")
 
@@ -310,6 +326,9 @@ func _build() -> void:
 	var title := _label("KIZAK", 64)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lv.add_child(title)
+	_level_label = _label("", 30)
+	_level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lv.add_child(_level_label)
 	var sub := _label("Dağ oluşturuluyor…", 22)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lv.add_child(sub)
@@ -352,15 +371,20 @@ func _panel(title: String, body: String, buttons: Array) -> Control:
 	b.visible = body != ""
 	v.add_child(b)
 	for entry: Array in buttons:
-		var btn := Button.new()
-		btn.text = entry[0]
-		btn.custom_minimum_size = Vector2(300, 64)
-		btn.add_theme_font_size_override("font_size", 24)
-		btn.pressed.connect(entry[1])
-		v.add_child(btn)
+		v.add_child(_make_button(entry[0], entry[1]))
+	root.set_meta("box", v)
 	root.set_meta("title", t)
 	root.set_meta("body", b)
 	return root
+
+
+func _make_button(text: String, action: Callable) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	btn.custom_minimum_size = Vector2(340, 58)
+	btn.add_theme_font_size_override("font_size", 22)
+	btn.pressed.connect(action)
+	return btn
 
 
 func _label(text: String, fsize: int) -> Label:

@@ -261,7 +261,10 @@ func _update_visual(delta: float, steer: float) -> void:
 		_rider.rotation = Vector3(0, PI * 0.5, _fall_tilt)
 		_board.position = Vector3(0.9, 0.35, 0.2)
 		_board.rotation = Vector3(0, 0, 1.2)
-	_arms.rotation.x = -0.6 if (mounted and physics.braking) else 0.0
+	if not mounted:
+		_arms.rotation.x = PI * 0.5  # Ayaktayken kollar aşağıda
+	else:
+		_arms.rotation.x = -0.6 if physics.braking else 0.0
 
 	_spray.emitting = mounted and physics.grounded and not physics.is_crashed() \
 		and (physics.braking or physics.lateral_speed > 1.5 or spd > 14.0)

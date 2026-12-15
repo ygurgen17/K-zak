@@ -9,7 +9,7 @@ var seconds := 90.0
 var shots_dir := ""
 var _t := 0.0
 var _next_report := 0.0
-var _shot_times := [5.0]
+var _shot_times := [12.6]
 var _crashes := 0
 var _tricks: Array[String] = []
 var _air_max := 0.0
@@ -40,8 +40,8 @@ func _physics_process(delta: float) -> void:
 	if not p.physics.grounded:
 		_air_max = maxf(_air_max, p.physics.air_time)
 	if _t >= _next_report:
-		_next_report += 10.0
-		print("t=%3.0fs  z=%6.0f x=%6.1f(cx %6.1f) h=%.2f vel=%s g=%s" % [_t, p.physics.pos.z, p.physics.pos.x, main.terrain.center_x(p.physics.pos.z), p.physics.heading, p.physics.vel, p.physics.grounded])
+		_next_report += 30.0
+		print("t=%3.0fs z=%5.0f hız=%3.0f can=%3.0f enerji=%3.0f çanta=%s" % [_t, p.physics.pos.z, p.physics.speed() * 3.6, p.health.current, p.energy.current, p.inventory.counts])
 	if shots_dir != "" and not _shot_times.is_empty() and _t >= _shot_times[0]:
 		_shot_times.pop_front()
 		var img := get_viewport().get_texture().get_image()

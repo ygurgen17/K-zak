@@ -12,6 +12,8 @@ const PROP_VIEW := 360.0
 
 var terrain: TerrainGen
 var chunk_count := 0
+## Bölüme göre orman yoğunluğu ayarı (+ daha sık ağaç).
+var forest_bias := 0.0
 
 var _first_z := 0.0
 var _obstacles: Array = []  # chunk başına Array[Vector4]
@@ -203,7 +205,7 @@ func _build_props(i: int, zs: float, origin: Vector3) -> void:
 		var x := terrain.center_x(z) + lx
 		if terrain.near_kicker(x, z):
 			continue
-		var p := clampf(terrain.forest(x, z) * 1.35 + absf(lx) / 150.0 - 0.45, 0.0, 0.95)
+		var p := clampf(terrain.forest(x, z) * 1.35 + absf(lx) / 150.0 - 0.45 + forest_bias, 0.0, 0.95)
 		if roll_p > p:
 			continue
 		var y := terrain.height(x, z)

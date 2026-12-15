@@ -4,8 +4,6 @@ extends Node3D
 
 enum State { LOADING, PLAYING, ENDED }
 
-const WORLD_SEED := 1337
-
 var state := State.LOADING
 var run_time := 0.0
 
@@ -15,15 +13,20 @@ var player: Player
 var camera: FollowCamera
 var hud: Hud
 var pickups: Pickups
+var wildlife: Wildlife
+var level: Dictionary
 
 
 func _ready() -> void:
-	terrain = TerrainGen.new(WORLD_SEED)
-	_setup_environment()
+	level = GameSession.level()
+	terrain = TerrainGen.new(level["seed"])
+	_setup_environment(level["dusk"])
 
 	hud = Hud.new()
 	hud.restart_requested.connect(_restart)
+	hud.level_requested.connect(_go_to_level)
 	add_child(hud)
+	hud.set_level_name(level["name"])
 
 	camera = FollowCamera.new()
 	camera.terrain = terrain
@@ -33,6 +36,7 @@ func _ready() -> void:
 	world = World.new()
 	world.name = "World"
 	world.terrain = terrain
+	world.forest_bias = level["forest_bias"]
 	add_child(world)
 	await world.generate_all(hud.set_loading)
 
@@ -41,17 +45,25 @@ func _ready() -> void:
 	add_child(player)
 	player.setup(terrain, world)
 	player.health.died.connect(_on_died)
+	_apply_carry()
 
 	pickups = Pickups.new()
 	pickups.name = "Pickups"
 	add_child(pickups)
+	pickups.spacing = level["pickup_spacing"]
 	pickups.setup(terrain, world, player)
+
+	wildlife = Wildlife.new()
+	wildlife.name = "Wildlife"
+	add_child(wildlife)
+	wildlife.setup(terrain, player, level)
 
 	camera.target = player
 	camera.snap()
 	hud.bind(player, terrain)
 	hud.hide_loading()
 	state = State.PLAYING
+	EventBus.message.emit(level["name"])
 	if "--autoplay" in OS.get_cmdline_user_args():
 		add_child(load("res://tests/autoplay.gd").new())
 	if "--scenario" in OS.get_cmdline_user_args():
@@ -71,9 +83,15 @@ func _on_finished() -> void:
 	state = State.ENDED
 	player.controls_enabled = false
 	player.auto_brake = true
+	wildlife.active = false
 	EventBus.run_finished.emit(run_time)
 	var t := int(run_time)
-	hud.show_end("Dağın eteğine ulaştın!", "Süre %02d:%02d   ·   Can %d" % [t / 60, t % 60, int(ceil(player.health.current))])
+	var body := "Süre %02d:%02d   ·   Can %d   ·   Enerji %d" % [t / 60, t % 60, int(ceil(player.health.current)), int(ceil(player.energy.current))]
+	if GameSession.has_next():
+		var next_name: String = GameSession.LEVELS[GameSession.level_index + 1]["name"]
+		hud.show_end("Bölüm tamamlandı!", body + "\nSıradaki: " + next_name, [["Sonraki bölüm", _next_level], ["Bu bölümü tekrar oyna", _restart]])
+	else:
+		hud.show_end("Tüm bölümler bitti!", body, [["Baştan başla", _go_to_level.bind(0)], ["Bu bölümü tekrar oyna", _restart]])
 
 
 func _on_died() -> void:
@@ -81,15 +99,47 @@ func _on_died() -> void:
 		return
 	state = State.ENDED
 	player.controls_enabled = false
+	wildlife.active = false
 	var done := player.physics.pos.z / TerrainGen.LENGTH * 100.0
-	hud.show_end("Bayıldın", "Yolun %%%d kadarını indin." % int(clampf(done, 0.0, 100.0)))
+	hud.show_end("Bayıldın", "Yolun %%%d kadarını indin." % int(clampf(done, 0.0, 100.0)), [["Tekrar dene", _restart]])
 
 
-func _restart() -> void:
+## Önceki bölümden taşınan can, enerji ve eşyaları uygular.
+func _apply_carry() -> void:
+	var c := GameSession.carry
+	if c.is_empty():
+		return
+	player.health.current = c["health"]
+	player.energy.current = c["energy"]
+	player.inventory.counts = c["items"].duplicate()
+	GameSession.carry = {}
+
+
+func _next_level() -> void:
+	GameSession.carry = {
+		"health": maxf(player.health.current, 30.0),
+		"energy": maxf(player.energy.current, 30.0),
+		"items": player.inventory.counts.duplicate(),
+	}
+	GameSession.level_index += 1
+	get_tree().paused = false
 	get_tree().reload_current_scene()
 
 
-func _setup_environment() -> void:
+func _go_to_level(index: int) -> void:
+	GameSession.carry = {}
+	GameSession.level_index = index
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+func _restart() -> void:
+	GameSession.carry = {}
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+func _setup_environment(dusk: bool) -> void:
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.32, 0.52, 0.82)
 	sky_mat.sky_horizon_color = Color(0.78, 0.86, 0.95)
@@ -118,4 +168,16 @@ func _setup_environment() -> void:
 	sun.light_energy = 1.3
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 70.0
+	if dusk:
+		# Gün batımı: alçak turuncu güneş, koyu gökyüzü, yoğun sis.
+		sky_mat.sky_top_color = Color(0.16, 0.18, 0.38)
+		sky_mat.sky_horizon_color = Color(0.95, 0.58, 0.38)
+		sky_mat.ground_horizon_color = Color(0.85, 0.55, 0.45)
+		sky_mat.ground_bottom_color = Color(0.35, 0.3, 0.38)
+		env.ambient_light_energy = 0.4
+		env.fog_light_color = Color(0.62, 0.5, 0.55)
+		env.fog_density = 0.006
+		sun.rotation_degrees = Vector3(-12.0, 110.0, 0.0)
+		sun.light_color = Color(1.0, 0.62, 0.38)
+		sun.light_energy = 1.0
 	add_child(sun)

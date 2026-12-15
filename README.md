@@ -16,11 +16,19 @@ Karlı bir dağın zirvesinden snowboard ile inerken hayatta kalmaya çalıştı
 | Besin / Can / Çakmak | – | Envanterden ye, iyileş, ateş yak |
 | II / Geri tuşu | Esc | Duraklat |
 
+## Bölümler
+
+1. **Zirve** – gündüz, seyrek orman
+2. **Karanlık Orman** – gün batımı, sık orman, daha fazla kurt ve ayı
+
+Can, enerji ve çanta bir sonraki bölüme taşınır. Duraklat menüsünden istediğin bölüme geçebilirsin.
+
 ## Hayatta kalma
 
 - **Enerji** kaydıkça, gaz verdikçe ve zıpladıkça azalır. Biterse yavaşlarsın ve canın erir.
 - Yolda ışık sütunlu eşyalar: **Besin** (+35 enerji, +10 can), **İlk yardım** (+40 can), **Çakmak**.
 - Dur → **İN** → ağaç dibindeysen **Çakmak** ile ateş yak. Ateş başında can ve enerji hızla dolar (60 sn).
+- **Kurtlar** (sürü hâlinde) ve **ayılar** yaklaşınca kovalar. Onlardan hızlı kayarsan ısıramazlar; yavaşlar, düşer ya da durursan saldırırlar. Ateşten korkarlar.
 - Normal zıplamalar can götürmez; yalnızca çok sert inişler ve hızlı çarpmalar zarar verir.
 
 ## Durum: Aşama 1 – Oynanabilir prototip

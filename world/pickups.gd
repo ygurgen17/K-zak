@@ -6,6 +6,8 @@ extends Node3D
 const PICK_RADIUS := 2.4
 const VIEW := 220.0
 
+## Eşyalar arası mesafe aralığı (m).
+var spacing := Vector2(32.0, 55.0)
 var terrain: TerrainGen
 var world: World
 var player: Player
@@ -29,22 +31,22 @@ func remaining() -> int:
 func _spawn_all() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain.seed_value * 77 + 3
-	var z := 70.0
+	var z := 50.0
 	var n := 0
 	while z < TerrainGen.LENGTH - 30.0:
 		var roll := rng.randf()
 		var id := ItemDB.FOOD
 		if n == 1:
 			id = ItemDB.LIGHTER  # İlk çakmak erken gelsin
-		elif roll < 0.22:
+		elif roll < 0.18:
 			id = ItemDB.MEDKIT
-		elif roll < 0.40:
+		elif roll < 0.48:
 			id = ItemDB.LIGHTER
 		var x := terrain.center_x(z) + rng.randf_range(-30.0, 30.0)
 		x = _free_spot(x, z)
 		_spawn(id, x, z)
 		n += 1
-		z += rng.randf_range(55.0, 95.0)
+		z += rng.randf_range(spacing.x, spacing.y)
 
 
 ## Engellerin ve rampaların üstüne düşmesin.
