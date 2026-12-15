@@ -68,6 +68,7 @@ func _place_ambushes(rng: RandomNumberGenerator) -> void:
 func spawn(kind: Animal.Kind, at: Vector3) -> Animal:
 	at.y = terrain.height(at.x, at.z)
 	var a := Animal.new()
+	a.world = world
 	a.setup(kind, terrain, at, animals.size() * 97 + terrain.seed_value)
 	add_child(a)
 	animals.append(a)

@@ -400,6 +400,10 @@ func _physics_process(delta: float) -> void:
 	_steer = move_toward(_steer, steer_in, delta * 5.0)
 
 	physics.gas = gas
+	var flip := 0.0
+	if active:
+		flip = TouchControls.stick_y + Input.get_axis("flip_back", "flip_forward")
+	physics.flip_input = clampf(flip, -1.0, 1.0)
 	physics.fatigue = 1.0 if energy.is_empty() else 0.0
 	physics.shiver = temperature.shiver()
 	var obstacles := world.obstacles_near(physics.pos.z)
@@ -531,20 +535,22 @@ func _handle_event(e: Dictionary) -> void:
 		"landed":
 			EventBus.player_landed.emit(e["impact"])
 		"air":
-			_reward_jump(e["height"], e["speed"], e["halves"])
+			_reward_jump(e["height"], e["speed"], e["halves"], e["flips"])
 
 
 ## Yükseklik, hız, dönüş ve seriye göre altın.
-func _reward_jump(height: float, speed: float, halves: int) -> void:
-	var gold := Shop.jump_reward(height, speed, halves, streak + 1)
+func _reward_jump(height: float, speed: float, halves: int, flips := 0) -> void:
+	var gold := Shop.jump_reward(height, speed, halves, streak + 1, flips)
 	if gold <= 0:
 		return
 	streak += 1
 	Profile.add_gold(gold)
 	var record := Profile.record_jump(height)
-	var parts: Array[String] = ["%.1f m" % height]
+	var parts: Array[String] = ["%.1f m" % (floorf(height * 10.0) / 10.0)]
 	if halves > 0:
 		parts.append("%d°" % (halves * 180))
+	if flips > 0:
+		parts.append("takla x%d" % flips)
 	if streak >= 2:
 		parts.append("seri x%d" % streak)
 	if record:
@@ -577,6 +583,9 @@ func _update_visual(delta: float, steer: float) -> void:
 	var z := (fwd - _up * fwd.dot(_up)).normalized()
 	var x := _up.cross(z).normalized()
 	global_transform.basis = Basis(x, _up, z)
+	if mounted and not physics.grounded and absf(physics.air_flip) > 0.001:
+		# Takla: gövde ve tahta yan eksen etrafında döner.
+		global_transform.basis = global_transform.basis * Basis(Vector3.RIGHT, physics.air_flip)
 
 	var k := 1.0 - exp(-8.0 * delta)
 	var spd := physics.speed()

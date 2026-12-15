@@ -52,6 +52,7 @@ var _menu_levels: HBoxContainer
 var _hint: Label
 var _hint_tween: Tween
 var _hints_btn: Button
+var _vibrate_btn: Button
 var _pause_levels: Array[Button] = []
 var _market_paused_game := false
 var _from_menu := false
@@ -71,7 +72,9 @@ func _ready() -> void:
 	EventBus.jump_rewarded.connect(func(gold: int, _h: float, info: String) -> void:
 		_show_trick("+%d altın\n%s" % [gold, info], Color(1.0, 0.85, 0.3))
 		Sfx.play("coin", -2.0))
-	EventBus.animal_killed.connect(func(n: String, gold: int) -> void: _show_toast("%s devrildi: +%d altın" % [n, gold]))
+	EventBus.animal_killed.connect(func(n: String, gold: int) -> void:
+		_show_trick("+%d altın\n%s avlandı" % [gold, n], Color(1.0, 0.85, 0.3))
+		Sfx.play("coin", -2.0))
 	EventBus.hint.connect(_on_hint)
 	EventBus.checkpoint_reached.connect(func(i: int) -> void: _show_toast("Kontrol noktası: Kulübe %d" % (i + 1)))
 
@@ -562,13 +565,14 @@ func _build() -> void:
 	(_pause_panel.get_meta("box") as VBoxContainer).add_child(levels_row)
 	_end_panel = _panel("", "", [])
 
-	_settings_panel = _panel("Ayarlar", "", [["Ses: Açık", _toggle_sound], ["İpuçları: Açık", _toggle_hints], ["Geri", _close_settings]])
+	_settings_panel = _panel("Ayarlar", "", [["Ses: Açık", _toggle_sound], ["Titreşim: Açık", _toggle_vibrate], ["İpuçları: Açık", _toggle_hints], ["Geri", _close_settings]])
 	var sbtns: Array[Button] = []
 	for c in (_settings_panel.get_meta("box") as VBoxContainer).get_children():
 		if c is Button:
 			sbtns.append(c)
 	_sound_btn = sbtns[0]
-	_hints_btn = sbtns[1]
+	_vibrate_btn = sbtns[1]
+	_hints_btn = sbtns[2]
 	_update_sound_btn()
 
 	_build_menu()
@@ -683,6 +687,14 @@ func _toggle_sound() -> void:
 func _update_sound_btn() -> void:
 	_sound_btn.text = "Ses: Açık" if Profile.sound_on else "Ses: Kapalı"
 	_hints_btn.text = "İpuçları: Açık" if Profile.hints_on else "İpuçları: Kapalı"
+	_vibrate_btn.text = "Titreşim: Açık" if Profile.vibrate_on else "Titreşim: Kapalı"
+
+
+func _toggle_vibrate() -> void:
+	Profile.set_vibrate(not Profile.vibrate_on)
+	Sfx.play("click", -6.0)
+	Sfx.vibrate(120)
+	_update_sound_btn()
 
 
 func _restart() -> void:

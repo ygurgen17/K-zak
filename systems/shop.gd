@@ -5,10 +5,10 @@ extends RefCounted
 ## altınla alınır ve kuşanılır.
 
 const ITEM_PRICES := {
-	ItemDB.FOOD: 30,
-	ItemDB.LIGHTER: 40,
-	ItemDB.WOOD: 20,
-	ItemDB.MEDKIT: 60,
+	ItemDB.FOOD: 20,
+	ItemDB.LIGHTER: 30,
+	ItemDB.WOOD: 15,
+	ItemDB.MEDKIT: 40,
 }
 
 ## Yuvalar ve sırayla modelleri. Değerler çarpan / doğrudan istatistiktir.
@@ -22,43 +22,43 @@ const MODELS := {
 	# Snowboard: hızlı, çevik; ters inişte düşer
 	"board_wood": {"slot": "ride", "sled": false, "name": "Ahşap Snowboard", "price": 0,
 		"desc": "Başlangıç tahtası.", "friction": 1.0, "grip": 1.0, "turn": 1.0, "drag": 1.0},
-	"board_carbon": {"slot": "ride", "sled": false, "name": "Karbon Snowboard", "price": 800,
+	"board_carbon": {"slot": "ride", "sled": false, "name": "Karbon Snowboard", "price": 550,
 		"desc": "Daha az sürtünme, daha iyi tutuş.", "friction": 0.85, "grip": 1.15, "turn": 1.1, "drag": 0.95},
-	"board_pro": {"slot": "ride", "sled": false, "name": "Pro Snowboard", "price": 2000,
+	"board_pro": {"slot": "ride", "sled": false, "name": "Pro Snowboard", "price": 1400,
 		"desc": "En hızlı ve en çevik tahta.", "friction": 0.7, "grip": 1.3, "turn": 1.2, "drag": 0.9},
 	# Kızak: yavaş ama inişte devrilmez
-	"sled_wood": {"slot": "ride", "sled": true, "name": "Tahta Kızak", "price": 600,
+	"sled_wood": {"slot": "ride", "sled": true, "name": "Tahta Kızak", "price": 400,
 		"desc": "Yavaş ama çok dengeli: inişte devrilmez.", "friction": 1.0, "grip": 1.0, "turn": 1.0, "drag": 1.0},
-	"sled_metal": {"slot": "ride", "sled": true, "name": "Metal Kızak", "price": 1200,
+	"sled_metal": {"slot": "ride", "sled": true, "name": "Metal Kızak", "price": 850,
 		"desc": "Daha hızlı, daha iyi dönüş.", "friction": 0.85, "grip": 1.12, "turn": 1.1, "drag": 0.93},
-	"sled_race": {"slot": "ride", "sled": true, "name": "Yarış Kızağı", "price": 2500,
+	"sled_race": {"slot": "ride", "sled": true, "name": "Yarış Kızağı", "price": 1750,
 		"desc": "Kızakların en hızlısı.", "friction": 0.72, "grip": 1.25, "turn": 1.2, "drag": 0.86},
 	# Mont: soğuk çarpanı
 	"jacket_thin": {"slot": "jacket", "name": "İnce Mont", "price": 0,
 		"desc": "Az korur.", "cold": 1.0},
-	"jacket_winter": {"slot": "jacket", "name": "Kışlık Mont", "price": 500,
+	"jacket_winter": {"slot": "jacket", "name": "Kışlık Mont", "price": 350,
 		"desc": "Üşüme %40 daha yavaş.", "cold": 0.6},
-	"jacket_polar": {"slot": "jacket", "name": "Kutup Montu", "price": 1500,
+	"jacket_polar": {"slot": "jacket", "name": "Kutup Montu", "price": 1000,
 		"desc": "Üşüme %70 daha yavaş.", "cold": 0.3},
 	# Silah: vuruş hasarı ve menzil
 	"weapon_stick": {"slot": "weapon", "name": "Sopa", "price": 0,
 		"desc": "Hasar 1. Kurdu 2 vuruşta devirir.", "damage": 1, "reach": 2.8},
-	"weapon_iceaxe": {"slot": "weapon", "name": "Buz Baltası", "price": 700,
+	"weapon_iceaxe": {"slot": "weapon", "name": "Buz Baltası", "price": 450,
 		"desc": "Hasar 2. Kurdu tek vuruşta devirir.", "damage": 2, "reach": 3.0},
-	"weapon_spear": {"slot": "weapon", "name": "Mızrak", "price": 1600,
+	"weapon_spear": {"slot": "weapon", "name": "Mızrak", "price": 1100,
 		"desc": "Hasar 3, uzun menzil. Ayıya karşı en iyisi.", "damage": 3, "reach": 3.8},
 }
 
 const TOOLS := {
-	"axe": {"name": "Balta", "price": 300, "desc": "Ağaç dibinde odun kes."},
+	"axe": {"name": "Balta", "price": 200, "desc": "Ağaç dibinde odun kes."},
 	"shovel": {"name": "Kürek", "price": 0, "desc": "Kar kaz: çukursuz ateş yanmaz."},
 }
 
 const UPGRADES := {
-	"energy": {"name": "Enerji", "max": 3, "base": 250, "desc": "+25 maksimum enerji"},
-	"power": {"name": "Güç", "max": 3, "base": 300, "desc": "Gaz +%25, kazma ve kesme %20 hızlı"},
-	"axe": {"name": "Balta", "max": 2, "base": 200, "desc": "Kesim başına +1 odun", "requires": "axe"},
-	"shovel": {"name": "Kürek", "max": 2, "base": 150, "desc": "Daha hızlı kazma", "requires": "shovel"},
+	"energy": {"name": "Enerji", "max": 3, "base": 170, "desc": "+25 maksimum enerji"},
+	"power": {"name": "Güç", "max": 3, "base": 200, "desc": "Gaz +%25, kazma ve kesme %20 hızlı"},
+	"axe": {"name": "Balta", "max": 2, "base": 140, "desc": "Kesim başına +1 odun", "requires": "axe"},
+	"shovel": {"name": "Kürek", "max": 2, "base": 100, "desc": "Daha hızlı kazma", "requires": "shovel"},
 }
 
 ## Varsayılan (bedava) modeller.
@@ -89,19 +89,24 @@ static func upgrade_price(id: String, current_level: int) -> int:
 	return int(UPGRADES[id]["base"]) * (current_level + 1)
 
 
-## Zıplama ödülü (altın). Yükseklik (m), kalkış hızı (m/s), yarım dönüş sayısı, seri.
-static func jump_reward(height: float, takeoff_speed: float, halves: int, streak: int) -> int:
-	if takeoff_speed < 11.1:  # 40 km/sa altı ödül yok
+## Zıplama ödülü (altın). Yükseklik (m), kalkış hızı (m/s), yarım dönüş,
+## tam takla sayısı, seri.
+static func jump_reward(height: float, takeoff_speed: float, halves: int, streak: int, flips := 0) -> int:
+	if takeoff_speed < 5.5:  # ~20 km/sa altı ödül yok
 		return 0
 	var base := 0
-	if height >= 8.0:
-		base = 100
-	elif height >= 6.0:
-		base = 50
-	elif height >= 4.0:
-		base = 25
+	if height >= 9.0:
+		base = 150
+	elif height >= 7.0:
+		base = 80
+	elif height >= 5.0:
+		base = 40
+	elif height >= 3.0:
+		base = 20
 	elif height >= 2.0:
 		base = 10
+	elif height >= 1.0:
+		base = 3
 	if base == 0:
 		return 0
 	var spin := 1.0
@@ -114,6 +119,7 @@ static func jump_reward(height: float, takeoff_speed: float, halves: int, streak
 			spin = 2.0
 		_:
 			spin = 4.0
+	var flip := pow(3.0, flips)  # Her tam takla ×3
 	var series := 1.0
 	if streak >= 5:
 		series = 3.0
@@ -121,4 +127,4 @@ static func jump_reward(height: float, takeoff_speed: float, halves: int, streak
 		series = 2.0
 	elif streak == 2:
 		series = 1.5
-	return int(round(base * spin * series))
+	return int(round(base * spin * flip * series))

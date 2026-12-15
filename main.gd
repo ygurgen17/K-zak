@@ -151,7 +151,7 @@ func _check_hints() -> void:
 	var p := player.physics.pos
 	for k in terrain.kickers:
 		if k.y - p.z > 0.0 and k.y - p.z < 70.0:
-			EventBus.hint.emit("kicker", "Turuncu direkli rampadan hızla zıpla: yükseklik altın kazandırır, havada dönersen katlanır")
+			EventBus.hint.emit("kicker", "Rampadan zıpla: yükseklik altın kazandırır. Havada çubuğu sağa-sola çek: dönüş, yukarı-aşağı: takla (×3 altın)")
 			break
 
 

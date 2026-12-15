@@ -23,6 +23,7 @@ func _init() -> void:
 	test_shop_prices()
 	test_jump_reward()
 	test_temperature()
+	test_flips()
 	print("\n%d test, %d hata" % [_count, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -246,7 +247,7 @@ func test_inventory() -> void:
 
 func test_shop_prices() -> void:
 	print("Market")
-	check(Shop.upgrade_price("energy", 0) == 250 and Shop.upgrade_price("energy", 2) == 750, "geliştirme fiyatı seviyeyle artıyor")
+	check(Shop.upgrade_price("energy", 0) == 170 and Shop.upgrade_price("energy", 2) == 510, "geliştirme fiyatı seviyeyle artıyor")
 	check(Shop.item_price(ItemDB.WOOD) < Shop.item_price(ItemDB.LIGHTER), "odun çakmaktan ucuz")
 	check(Shop.TOOLS["shovel"]["price"] == 0, "kürek başlangıçta var")
 	for slot: String in Shop.SLOTS:
@@ -257,11 +258,12 @@ func test_shop_prices() -> void:
 
 func test_jump_reward() -> void:
 	print("Zıplama ödülü")
-	check(Shop.jump_reward(1.5, 20.0, 0, 1) == 0, "alçak zıplama ödülsüz")
-	check(Shop.jump_reward(3.0, 8.0, 0, 1) == 0, "yavaş zıplama ödülsüz")
+	check(Shop.jump_reward(0.6, 20.0, 0, 1) == 0, "çok alçak zıplama ödülsüz")
+	check(Shop.jump_reward(3.0, 4.0, 0, 1) == 0, "çok yavaş zıplama ödülsüz")
+	check(Shop.jump_reward(1.2, 10.0, 0, 1) == 3, "1 m: 3 altın")
 	check(Shop.jump_reward(2.5, 15.0, 0, 1) == 10, "2 m: 10 altın")
-	check(Shop.jump_reward(6.5, 15.0, 2, 3) == 200, "6 m + 360° + seri 3: 200 altın")
-	check(Shop.jump_reward(8.5, 15.0, 4, 5) == 1200, "8 m + 720° + seri 5: 1200 altın")
+	check(Shop.jump_reward(5.5, 15.0, 2, 3) == 160, "5 m + 360° + seri 3: 160 altın")
+	check(Shop.jump_reward(3.5, 15.0, 0, 1, 1) == 60, "3 m + 1 takla: 60 altın")
 
 
 func test_temperature() -> void:
@@ -274,3 +276,42 @@ func test_temperature() -> void:
 	tc.change(500.0)
 	check(tc.current == TemperatureComponent.MAX and tc.shiver() == 0.0, "ısınınca titreme biter")
 	tc.free()
+
+
+func test_flips() -> void:
+	print("Takla")
+	var t := _terrain()
+	# Yüksekten düş, havada tam takla at: temiz iniş
+	var ok := BoardPhysics.new()
+	var x := t.center_x(700.0)
+	ok.reset(Vector3(x, t.height(x, 700.0) + 14.0, 700.0), 0.0)
+	ok.grounded = false
+	ok.vel = Vector3(0, 6.0, 12.0)
+	var ev_ok: Array[Dictionary] = []
+	var dt := 1.0 / 120.0
+	var flipped := false
+	for i in 900:
+		ok.flip_input = 1.0 if not flipped else 0.0
+		if ok.air_flip >= TAU:
+			flipped = true
+			ok.flip_input = 0.0
+		ev_ok.append_array(ok.step(dt, 0.0, false, false, t, []))
+		if ok.grounded:
+			break
+	var flips := 0
+	for e in ev_ok:
+		if e["type"] == "air":
+			flips = e["flips"]
+	check(not _has(ev_ok, "crash") and flips == 1, "tam öne takla temiz iniş (takla=%d)" % flips)
+	# Yarım takla: düşer
+	var bad := BoardPhysics.new()
+	bad.reset(Vector3(x, t.height(x, 700.0) + 14.0, 700.0), 0.0)
+	bad.grounded = false
+	bad.vel = Vector3(0, 6.0, 12.0)
+	var ev_bad: Array[Dictionary] = []
+	for i in 900:
+		bad.flip_input = -1.0 if absf(bad.air_flip) < PI else 0.0
+		ev_bad.append_array(bad.step(dt, 0.0, false, false, t, []))
+		if bad.grounded:
+			break
+	check(_has(ev_bad, "crash"), "yarım takla (baş aşağı) iniş düşürüyor")

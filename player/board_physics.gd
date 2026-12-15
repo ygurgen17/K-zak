@@ -25,10 +25,16 @@ var air_max_height := 0.0
 var launch_speed := 0.0
 ## 0..1 titreme: soğukta dönüş zorlaşır.
 var shiver := 0.0
+## Havada takla girdisi (-1 geriye .. +1 öne) ve biriken takla açısı (rad).
+var flip_input := 0.0
+var air_flip := 0.0
+var flip_rate := 4.5          ## Takla dönüş hızı (rad/s)
+var flip_limit := 0.9         ## İnişte gövde bu açıdan fazla eğikse düşülür
 var ground_normal := Vector3.UP
 ## Yanal kayma hızı (kar püskürtme efekti için).
 var lateral_speed := 0.0
 var braking := false
+var _last_obstacles: Array[Vector4] = []
 ## Gaz (pedal / itme) basılı mı? Oyuncu her adımdan önce ayarlar.
 var gas := false
 var gassing := false
@@ -77,6 +83,7 @@ func is_crashed() -> bool:
 ## Bir fizik adımı. Oluşan olayları (hasar, düşme, iniş, numara) döndürür.
 func step(dt: float, steer: float, brake: bool, jump: bool, terrain: TerrainGen, obstacles: Array[Vector4]) -> Array[Dictionary]:
 	var events: Array[Dictionary] = []
+	_last_obstacles = obstacles
 	braking = brake and grounded and crashed_time <= 0.0
 	gassing = gas and not brake and grounded and crashed_time <= 0.0 and fatigue < 1.0
 	if crashed_time > 0.0:
@@ -151,6 +158,7 @@ func _step_air(dt: float, steer: float, terrain: TerrainGen, events: Array[Dicti
 	var spin := -steer * air_spin_rate * dt
 	heading += spin
 	air_spin += spin
+	air_flip += flip_input * flip_rate * dt
 	pos += vel * dt
 	var h := terrain.height(pos.x, pos.z)
 	air_max_height = maxf(air_max_height, pos.y - h)
@@ -172,7 +180,10 @@ func _land(h: float, terrain: TerrainGen, events: Array[Dictionary]) -> void:
 		var a := forward_flat().angle_to(hv.normalized())
 		misalign = minf(a, PI - a)  # Ters (switch) iniş de geçerli
 
-	if impact > 20.0 or misalign > misalign_limit:
+	# Takla yarım kaldıysa (baş aşağı / yan) iniş başarısız.
+	var fr := fposmod(air_flip, TAU)
+	var flip_dev := minf(fr, TAU - fr)
+	if impact > 20.0 or misalign > misalign_limit or flip_dev > flip_limit:
 		_crash(events, "landing", 8.0 + impact)
 		return
 	# Normal zıplama ve rampalar hasar vermez; yalnızca çok sert inişler.
@@ -180,8 +191,12 @@ func _land(h: float, terrain: TerrainGen, events: Array[Dictionary]) -> void:
 		events.append({"type": "damage", "amount": (impact - 12.0) * 3.0, "source": "landing"})
 
 	var halves := int(round(absf(air_spin) / PI))
-	events.append({"type": "air", "height": air_max_height, "speed": launch_speed, "halves": halves, "time": air_time})
-	if halves >= 1:
+	var flips := int(round(absf(air_flip) / TAU))
+	events.append({"type": "air", "height": air_max_height, "speed": launch_speed, "halves": halves, "flips": flips, "flip_dir": signf(air_flip), "time": air_time})
+	air_flip = 0.0
+	if flips >= 1:
+		events.append({"type": "trick", "name": ("Öne takla" if signf(events[-1]["flip_dir"]) > 0 else "Geriye takla") + (" x%d" % flips if flips > 1 else "")})
+	elif halves >= 1:
 		events.append({"type": "trick", "name": "%d°" % (halves * 180)})
 	elif air_time > 1.0:
 		events.append({"type": "trick", "name": "Uzun uçuş"})
@@ -211,10 +226,21 @@ func _recover(terrain: TerrainGen) -> void:
 	var n := terrain.normal(pos.x, pos.z)
 	var downhill := Vector2(n.x, n.z)
 	heading = atan2(downhill.x, downhill.y) if downhill.length() > 0.01 else 0.0
+	# Önünde engel varsa yana dönerek kalk (ağaca kilitlenmesin).
+	var fwd := Vector2(sin(heading), cos(heading))
+	var p2 := Vector2(pos.x, pos.z)
+	for o in _last_obstacles:
+		var to := Vector2(o.x, o.y) - p2
+		var d := to.length()
+		if d < o.z + 4.0 and d > 0.001 and fwd.dot(to / d) > 0.5:
+			var side := signf(fwd.x * to.y - fwd.y * to.x)
+			heading += (0.9 if side >= 0.0 else -0.9)
+			break
 
 
 func _crash(events: Array[Dictionary], source: String, damage: float) -> void:
 	crashed_time = crash_duration
+	air_flip = 0.0
 	vel *= 0.35
 	grounded = true
 	events.append({"type": "crash", "source": source})
@@ -224,6 +250,7 @@ func _crash(events: Array[Dictionary], source: String, damage: float) -> void:
 ## Dışarıdan düşürme (hayvana / Yeti'ye çarpma).
 func force_crash() -> void:
 	crashed_time = crash_duration
+	air_flip = 0.0
 	vel *= 0.3
 
 
@@ -232,6 +259,7 @@ func _take_off() -> void:
 	air_time = 0.0
 	air_spin = 0.0
 	air_max_height = 0.0
+	air_flip = 0.0
 	launch_speed = vel.length()
 
 

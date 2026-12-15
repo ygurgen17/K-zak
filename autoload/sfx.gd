@@ -35,6 +35,18 @@ func _ready() -> void:
 			play("land", clampf(-14.0 + impact, -14.0, -2.0)))
 	EventBus.fire_lit.connect(func(_p: Vector3) -> void: play("ignite", -2.0))
 	EventBus.purchased.connect(func(_id: String) -> void: play("buy", -4.0))
+	EventBus.player_crashed.connect(func(_s: String) -> void: vibrate(220))
+	EventBus.player_damaged.connect(func(amount: float, source: String) -> void:
+		if amount >= 5.0 and source != "cold" and source != "exhaustion":
+			vibrate(90))
+	EventBus.jump_rewarded.connect(func(_g: int, _h: float, _i: String) -> void: vibrate(40))
+	EventBus.animal_killed.connect(func(_n: String, _g: int) -> void: vibrate(60))
+
+
+## Kısa titreşim (ayarlardan kapatılabilir).
+func vibrate(ms: int) -> void:
+	if Profile.vibrate_on and OS.has_feature("mobile"):
+		Input.vibrate_handheld(ms)
 
 
 ## Tek seferlik ses. pitch_var: rastgele perde sapması.

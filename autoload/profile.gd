@@ -20,6 +20,7 @@ var best_jump := 0.0
 var hints_seen := {}
 var hints_on := true
 var sound_on := true
+var vibrate_on := true
 ## Testlerde false: diske yazılmaz.
 var persist := true
 
@@ -49,6 +50,7 @@ func _defaults() -> void:
 	hints_seen = {}
 	hints_on = true
 	sound_on = true
+	vibrate_on = true
 
 
 func _load() -> void:
@@ -65,6 +67,7 @@ func _load() -> void:
 	_merge(hints_seen, cfg.get_value("p", "hints_seen", {}))
 	hints_on = cfg.get_value("p", "hints_on", hints_on)
 	sound_on = cfg.get_value("p", "sound_on", sound_on)
+	vibrate_on = cfg.get_value("p", "vibrate_on", vibrate_on)
 	_migrate_old()
 
 
@@ -102,6 +105,7 @@ func save_now() -> void:
 	cfg.set_value("p", "hints_seen", hints_seen)
 	cfg.set_value("p", "hints_on", hints_on)
 	cfg.set_value("p", "sound_on", sound_on)
+	cfg.set_value("p", "vibrate_on", vibrate_on)
 	cfg.save(PATH)
 
 
@@ -255,6 +259,11 @@ func set_hints(on: bool) -> void:
 func set_sound(on: bool) -> void:
 	sound_on = on
 	_apply_sound()
+	mark_changed()
+
+
+func set_vibrate(on: bool) -> void:
+	vibrate_on = on
 	mark_changed()
 
 

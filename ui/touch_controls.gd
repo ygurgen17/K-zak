@@ -15,6 +15,8 @@ const HIT_R := 60.0
 
 ## Yürüme vektörü (x: sağ, y: ileri). Oyuncu inmişken okur.
 static var walk_vec := Vector2.ZERO
+## Kayarken çubuğun dikey ekseni (+1 yukarı = öne takla, -1 aşağı = geriye).
+static var stick_y := 0.0
 
 ## true: inmiş (yürüme modu).
 var walk_mode := false:
@@ -52,6 +54,7 @@ func release_all() -> void:
 	_gas_index = -1
 	_hit_index = -1
 	walk_vec = Vector2.ZERO
+	stick_y = 0.0
 	for a in ["steer_left", "steer_right", "jump", "brake", "accelerate", "attack"]:
 		Input.action_release(a)
 	queue_redraw()
@@ -131,6 +134,7 @@ func _on_release(index: int) -> void:
 	elif index == _stick_index:
 		_stick_index = -1
 		walk_vec = Vector2.ZERO
+		stick_y = 0.0
 		Input.action_release("steer_left")
 		Input.action_release("steer_right")
 
@@ -141,6 +145,8 @@ func _apply_stick() -> void:
 		var v := Vector2(off.x, -off.y).limit_length(1.0)
 		walk_vec = v if v.length() > DEADZONE else Vector2.ZERO
 		return
+	var dy := clampf(-off.y, -1.0, 1.0)
+	stick_y = dy if absf(dy) > 0.25 else 0.0
 	var dx := clampf(off.x, -1.0, 1.0)
 	if dx > DEADZONE:
 		Input.action_press("steer_right", dx)
@@ -160,10 +166,10 @@ func _draw() -> void:
 	var knob := base
 	if _stick_index != -1:
 		var off := (_stick_pos - base).limit_length(STICK_RADIUS)
-		knob = base + (off if walk_mode else Vector2(off.x, 0.0))
+		knob = base + off
 	draw_circle(knob, 42.0, Color(0.05, 0.1, 0.2, 0.45))
 	draw_arc(knob, 42.0, 0.0, TAU, 32, Color(1, 1, 1, 0.85), 3.0, true)
-	_draw_label(base + Vector2(0, STICK_RADIUS + 26), "YÜRÜ" if walk_mode else "◀  YÖN  ▶", 20)
+	_draw_label(base + Vector2(0, STICK_RADIUS + 26), "YÜRÜ" if walk_mode else "◀ YÖN ▶   ▲▼ havada takla", 20)
 
 	if not walk_mode:
 		_draw_button(_gas_center(), GAS_R, Color(0.15, 0.65, 0.3), _gas_index != -1, "GAZ", 30)

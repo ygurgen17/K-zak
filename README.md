@@ -53,8 +53,9 @@ Bir bölümü bitirince sonraki açılır. Her bölümde 3 **dağ kulübesi** va
 ## Altın ve market
 
 - Yolda altın sıraları, bölüm sonu ödülü (100 / 200 / 300) ve **zıplama ödülü**:
-  - 40 km/sa üstünde kalkış şart. 2 m: 10 · 4 m: 25 · 6 m: 50 · 8 m: 100 altın.
-  - Dönüş çarpanı: 180° ×1,5 · 360° ×2 · 720° ×4. Düşmeden seri: ×1,5 / ×2 / ×3.
+  - 20 km/sa üstünde kalkış. 1 m: 3 · 2 m: 10 · 3 m: 20 · 5 m: 40 · 7 m: 80 · 9 m: 150 altın.
+  - Havada çubuk: sağa-sola = dönüş (180° ×1,5, 360° ×2, 720° ×4), yukarı = öne takla, aşağı = geriye takla (her takla ×3). Yarım takla ile inersen düşersin.
+  - Düşmeden seri: ×1,5 / ×2 / ×3.
   - Her üçüncü rampa büyük (arkasında çukur): yüksek uçuş için.
 - **Market** (menü, duraklat, kulübe, bölüm sonu):
   - Çanta: Besin 30 · Çakmak 40 · Odun 20 · İlk yardım 60

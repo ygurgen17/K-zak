@@ -10,6 +10,8 @@ const ACTIONS := {
 	"accelerate": [KEY_W, KEY_UP, KEY_SHIFT],
 	"pause": [KEY_ESCAPE, KEY_P],
 	"attack": [KEY_F, KEY_E],
+	"flip_forward": [KEY_I],
+	"flip_back": [KEY_K],
 }
 
 

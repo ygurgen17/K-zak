@@ -110,7 +110,8 @@ func _run() -> void:
 
 	# 10) Market
 	Profile.gold = 100
-	check(Profile.buy_item(ItemDB.FOOD) and Profile.gold == 70 and p.inventory.count(ItemDB.FOOD) == 1, "marketten besin alındı")
+	check(Profile.buy_item(ItemDB.FOOD) and Profile.gold == 80 and p.inventory.count(ItemDB.FOOD) == 1, "marketten besin alındı")
+	Profile.gold = 300
 	check(Profile.buy("sled_wood") == false, "yetersiz altınla kızak alınamıyor")
 	Profile.gold = 10000
 	check(Profile.buy("sled_wood") and Profile.equipped["ride"] == "sled_wood", "kızak alındı ve kuşanıldı")
@@ -174,9 +175,9 @@ func _run() -> void:
 	Profile.equip("board_wood")
 	var g_jump := Profile.gold
 	p.streak = 0
-	p._reward_jump(6.5, 20.0, 2)
-	check(Profile.gold - g_jump == 100, "6.5 m + 360° zıplama: +%d altın" % (Profile.gold - g_jump))
-	p._reward_jump(1.0, 20.0, 0)
+	p._reward_jump(5.5, 20.0, 2)
+	check(Profile.gold - g_jump == 80, "5.5 m + 360° zıplama: +%d altın" % (Profile.gold - g_jump))
+	p._reward_jump(0.5, 20.0, 0)
 	check(p.streak == 1, "ödülsüz küçük zıplama seriyi bozmuyor")
 
 	# 15) Sopa ile kurt devir, et düşer
@@ -196,7 +197,7 @@ func _run() -> void:
 	target.position = p.physics.pos + Vector3(1.5, 0, 0)
 	p.attack()
 	check(target.is_dead(), "sopa: 2 vuruşta kurt devrildi")
-	check(Profile.gold == gk + 15 and main.pickups.remaining() == items_before + 1, "kurttan altın ve et düştü")
+	check(Profile.gold == gk + 30 and main.pickups.remaining() == items_before + 1, "kurttan altın (+30) ve et düştü")
 
 	# 16) Geyik sesten kaçar
 	var deer: Animal = main.wildlife.spawn(Animal.Kind.DEER, p.physics.pos + Vector3(0, 0, 25))

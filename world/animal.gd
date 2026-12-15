@@ -11,11 +11,11 @@ enum Kind { WOLF, BEAR, DEER }
 
 const STATS := {
 	Kind.WOLF: {"name": "Kurt", "speed": 10.5, "aggro": 30.0, "damage": 7.0, "reach": 1.4,
-		"height": 1.0, "hp": 2, "radius": 0.8, "gold": 15, "meat": 1},
+		"height": 1.0, "hp": 2, "radius": 0.8, "gold": 30, "meat": 1},
 	Kind.BEAR: {"name": "Ayı", "speed": 8.0, "aggro": 26.0, "damage": 18.0, "reach": 1.9,
-		"height": 1.7, "hp": 6, "radius": 1.3, "gold": 60, "meat": 3},
+		"height": 1.7, "hp": 6, "radius": 1.3, "gold": 120, "meat": 3},
 	Kind.DEER: {"name": "Geyik", "speed": 13.0, "aggro": 0.0, "damage": 0.0, "reach": 0.0,
-		"height": 1.5, "hp": 1, "radius": 0.9, "gold": 5, "meat": 2},
+		"height": 1.5, "hp": 1, "radius": 0.9, "gold": 20, "meat": 2},
 }
 const FIRE_FEAR_RANGE := 14.0
 const MAX_CHASE_TIME := 10.0
@@ -26,6 +26,7 @@ signal died(animal: Animal)
 
 var kind := Kind.WOLF
 var terrain: TerrainGen
+var world: World
 var home := Vector3.ZERO
 var state := "idle"
 var vel2 := Vector2.ZERO
@@ -126,6 +127,8 @@ func tick(delta: float, player: Player, noise_radius: float, safe_zone: bool) ->
 	vel2 = vel2.lerp(target, 1.0 - exp(-4.0 * delta))
 	position.x += vel2.x * delta
 	position.z += vel2.y * delta
+	if world and vel2.length() > 0.3:
+		_avoid_obstacles()
 	position.y = terrain.height(position.x, position.z)
 	if vel2.length() > 0.3:
 		rotation.y = atan2(vel2.x, vel2.y)
@@ -207,6 +210,27 @@ func _wander_step(delta: float) -> Vector2:
 		var back := Vector2(home.x - position.x, home.z - position.z)
 		_wander = (back * 0.15 + Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1))).limit_length(1.0) * 1.2
 	return _wander
+
+
+## Ağaç ve büyük kayaların içinden geçmez; kenarından kayar.
+func _avoid_obstacles() -> void:
+	var r: float = stat("radius") * 0.6
+	var p2 := Vector2(position.x, position.z)
+	for o in world.obstacles_near(position.z):
+		if o.w < position.y + 0.6:
+			continue  # Alçak kaya: üstünden geçer
+		var d := p2 - Vector2(o.x, o.y)
+		var min_d := o.z + r
+		var dl := d.length()
+		if dl < min_d and dl > 0.0001:
+			var n := d / dl
+			p2 = Vector2(o.x, o.y) + n * min_d
+			# Hızın engele doğru bileşenini sil: etrafından dolaşsın
+			var into := vel2.dot(-n)
+			if into > 0.0:
+				vel2 += n * into
+	position.x = p2.x
+	position.z = p2.y
 
 
 ## Büyüklüğe göre çarpışma kuralı.
