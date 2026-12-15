@@ -23,11 +23,29 @@ Karlı bir dağın zirvesinden snowboard ile inerken hayatta kalmaya çalıştı
 
 Can, enerji ve çanta bir sonraki bölüme taşınır. Duraklat menüsünden istediğin bölüme geçebilirsin.
 
+## Market, altın ve ekipman
+
+- Yolda **altın** sıraları var; bölüm sonunda ödül altını verilir. Altın, çanta, ekipman ve geliştirmeler cihaza kaydedilir.
+- **Market** (duraklat menüsü veya bölüm sonu): Besin 15, Çakmak 20, Odun 10, İlk yardım 30 altın.
+- **Ekipman:** Snowboard (başlangıç), Kızak (120, yavaş ama devrilmez), Balta (60, odun keser), Kürek (başlangıç).
+- **Geliştirme:** Enerji (+25 maks.), Güç (gaz ve iş hızı), Snowboard, Kızak, Balta (+1 odun), Kürek (hızlı kazma).
+
+## Kamp
+
+Dur → **İN** → **KAZ** (kürekle kar çukuru) → **ATEŞ YAK** (çakmak + odun). Ağacın dibindeysen **ODUN KES** (balta gerekir).
+
+| Durum | Enerji | Can |
+|---|---|---|
+| Sadece durmak | +1/sn | – |
+| Kar çukuru | +3/sn | +0,8/sn |
+| Çukurda ateş | +7/sn | +3/sn |
+
+Çukur kazmadan ateş yanmaz. Sesler ayarlardan açılıp kapatılabilir.
+
 ## Hayatta kalma
 
 - **Enerji** kaydıkça, gaz verdikçe ve zıpladıkça azalır. Biterse yavaşlarsın ve canın erir.
 - Yolda ışık sütunlu eşyalar: **Besin** (+35 enerji, +10 can), **İlk yardım** (+40 can), **Çakmak**.
-- Dur → **İN** → ağaç dibindeysen **Çakmak** ile ateş yak. Ateş başında can ve enerji hızla dolar (60 sn).
 - **Kurtlar** (sürü hâlinde) ve **ayılar** yaklaşınca kovalar. Onlardan hızlı kayarsan ısıramazlar; yavaşlar, düşer ya da durursan saldırırlar. Ateşten korkarlar.
 - Normal zıplamalar can götürmez; yalnızca çok sert inişler ve hızlı çarpmalar zarar verir.
 
@@ -53,7 +71,10 @@ autoload/   EventBus (sistemler arası sinyaller), InputSetup (giriş eylemleri)
 world/      TerrainGen (yükseklik fonksiyonu), World (mesh, ağaç, kaya, işaretler)
 player/     BoardPhysics (saf fizik), Player, HealthComponent, FollowCamera
 ui/         Hud, TouchControls
-tests/      run_tests.gd (birim testleri), autoplay.gd (otomatik oynanış)
+systems/    Inventory, EnergyComponent, Campfire, SnowPit, Shop
+autoload/   ... Profile (kayıt), Sfx (ses), GameSession (bölümler)
+audio/      Kodla sentezlenmiş sesler (tools/gen_sounds.py)
+tests/      run_tests.gd (birim), scenario.gd (senaryo), autoplay.gd (otomatik oynanış)
 signing/    APK imza anahtarı
 ```
 

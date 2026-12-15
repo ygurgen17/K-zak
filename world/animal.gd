@@ -66,8 +66,10 @@ func tick(delta: float, player: Player) -> void:
 				_chase_time = 0.0
 				if kind == Kind.BEAR:
 					EventBus.message.emit("Ayı seni fark etti!")
+					Sfx.play_at("roar", global_position, 2.0)
 				else:
 					EventBus.message.emit("Kurtlar peşinde!")
+					Sfx.play_at("howl", global_position, 0.0)
 		"chase":
 			_chase_time += delta
 			target = to.normalized() * speed if d > 0.01 else Vector2.ZERO
@@ -106,6 +108,7 @@ func tick(delta: float, player: Player) -> void:
 func _attack(player: Player) -> void:
 	var dmg: float = stat("damage")
 	player.health.damage(dmg, "animal")
+	Sfx.play("bite" if kind == Kind.WOLF else "roar", -2.0)
 	if kind == Kind.BEAR and player.mounted:
 		player.physics.vel *= 0.4  # Ayı pençesi yavaşlatır
 	EventBus.message.emit("%s saldırdı! -%d can" % [stat("name"), int(dmg)])

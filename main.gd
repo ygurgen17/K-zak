@@ -85,13 +85,16 @@ func _on_finished() -> void:
 	player.auto_brake = true
 	wildlife.active = false
 	EventBus.run_finished.emit(run_time)
+	var reward := 50 * (GameSession.level_index + 1)
+	Profile.add_gold(reward)
+	Sfx.play("buy", -2.0)
 	var t := int(run_time)
-	var body := "Süre %02d:%02d   ·   Can %d   ·   Enerji %d" % [t / 60, t % 60, int(ceil(player.health.current)), int(ceil(player.energy.current))]
+	var body := "Süre %02d:%02d   ·   Can %d   ·   Enerji %d\nBölüm ödülü: +%d altın" % [t / 60, t % 60, int(ceil(player.health.current)), int(ceil(player.energy.current)), reward]
 	if GameSession.has_next():
 		var next_name: String = GameSession.LEVELS[GameSession.level_index + 1]["name"]
-		hud.show_end("Bölüm tamamlandı!", body + "\nSıradaki: " + next_name, [["Sonraki bölüm", _next_level], ["Bu bölümü tekrar oyna", _restart]])
+		hud.show_end("Bölüm tamamlandı!", body + "\nSıradaki: " + next_name, [["Sonraki bölüm", _next_level], ["Market", hud.open_market], ["Bu bölümü tekrar oyna", _restart]])
 	else:
-		hud.show_end("Tüm bölümler bitti!", body, [["Baştan başla", _go_to_level.bind(0)], ["Bu bölümü tekrar oyna", _restart]])
+		hud.show_end("Tüm bölümler bitti!", body, [["Baştan başla", _go_to_level.bind(0)], ["Market", hud.open_market], ["Bu bölümü tekrar oyna", _restart]])
 
 
 func _on_died() -> void:
@@ -101,7 +104,7 @@ func _on_died() -> void:
 	player.controls_enabled = false
 	wildlife.active = false
 	var done := player.physics.pos.z / TerrainGen.LENGTH * 100.0
-	hud.show_end("Bayıldın", "Yolun %%%d kadarını indin." % int(clampf(done, 0.0, 100.0)), [["Tekrar dene", _restart]])
+	hud.show_end("Bayıldın", "Yolun %%%d kadarını indin.\nTopladığın altınlar ve eşyalar sende kaldı." % int(clampf(done, 0.0, 100.0)), [["Tekrar dene", _restart], ["Market", hud.open_market]])
 
 
 ## Önceki bölümden taşınan can, enerji ve eşyaları uygular.
@@ -111,7 +114,6 @@ func _apply_carry() -> void:
 		return
 	player.health.current = c["health"]
 	player.energy.current = c["energy"]
-	player.inventory.counts = c["items"].duplicate()
 	GameSession.carry = {}
 
 
@@ -119,7 +121,6 @@ func _next_level() -> void:
 	GameSession.carry = {
 		"health": maxf(player.health.current, 30.0),
 		"energy": maxf(player.energy.current, 30.0),
-		"items": player.inventory.counts.duplicate(),
 	}
 	GameSession.level_index += 1
 	get_tree().paused = false

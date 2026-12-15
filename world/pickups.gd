@@ -1,7 +1,7 @@
 class_name Pickups
 extends Node3D
-## Pist boyunca toplanabilir eşyalar: besin, ilk yardım, çakmak.
-## Üzerinden geçince otomatik alınır.
+## Pist boyunca toplanabilir eşyalar (besin, ilk yardım, çakmak, odun)
+## ve altın sıraları. Üzerinden geçince otomatik alınır.
 
 const PICK_RADIUS := 2.4
 const VIEW := 220.0
@@ -14,6 +14,11 @@ var player: Player
 
 ## Her kayıt: {"id", "node", "base_y"}
 var _items: Array[Dictionary] = []
+## Altınlar: {"node", "base_y"}
+var _coins: Array[Dictionary] = []
+var _coin_mesh: CylinderMesh
+var _coin_mat: StandardMaterial3D
+const COIN_RADIUS := 1.8
 var _t := 0.0
 
 
@@ -28,6 +33,15 @@ func remaining() -> int:
 	return _items.size()
 
 
+func coins_remaining() -> int:
+	return _coins.size()
+
+
+## Test ve hata ayıklama için: ilk altının konumu.
+func first_coin_position() -> Vector3:
+	return (_coins[0]["node"] as Node3D).position if not _coins.is_empty() else Vector3.ZERO
+
+
 func _spawn_all() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain.seed_value * 77 + 3
@@ -38,15 +52,66 @@ func _spawn_all() -> void:
 		var id := ItemDB.FOOD
 		if n == 1:
 			id = ItemDB.LIGHTER  # İlk çakmak erken gelsin
-		elif roll < 0.18:
+		elif roll < 0.16:
 			id = ItemDB.MEDKIT
-		elif roll < 0.48:
+		elif roll < 0.40:
 			id = ItemDB.LIGHTER
+		elif roll < 0.55:
+			id = ItemDB.WOOD
 		var x := terrain.center_x(z) + rng.randf_range(-30.0, 30.0)
 		x = _free_spot(x, z)
 		_spawn(id, x, z)
 		n += 1
 		z += rng.randf_range(spacing.x, spacing.y)
+	_spawn_coins(rng)
+
+
+## Altın sıraları: 4–6 altın, pistte hafif kavisli çizgiler.
+func _spawn_coins(rng: RandomNumberGenerator) -> void:
+	_coin_mesh = CylinderMesh.new()
+	_coin_mesh.top_radius = 0.32
+	_coin_mesh.bottom_radius = 0.32
+	_coin_mesh.height = 0.07
+	_coin_mesh.radial_segments = 14
+	_coin_mat = StandardMaterial3D.new()
+	_coin_mat.albedo_color = Color(1.0, 0.8, 0.2)
+	_coin_mat.metallic = 0.8
+	_coin_mat.roughness = 0.3
+	_coin_mat.emission_enabled = true
+	_coin_mat.emission = Color(1.0, 0.7, 0.1)
+	_coin_mat.emission_energy_multiplier = 0.35
+	var z := 40.0
+	while z < TerrainGen.LENGTH - 20.0:
+		var x0 := terrain.center_x(z) + rng.randf_range(-28.0, 28.0)
+		var drift := rng.randf_range(-0.35, 0.35)
+		for k in rng.randi_range(4, 6):
+			var cz := z + k * 3.2
+			var cx := x0 + drift * k * 3.2
+			if terrain.near_kicker(cx, cz) or _blocked(cx, cz, 1.5):
+				continue
+			_spawn_coin(cx, cz)
+		z += rng.randf_range(24.0, 42.0)
+
+
+func _blocked(x: float, z: float, margin: float) -> bool:
+	for o in world.obstacles_near(z):
+		if Vector2(o.x - x, o.y - z).length() < o.z + margin:
+			return true
+	return false
+
+
+func _spawn_coin(x: float, z: float) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _coin_mesh
+	mi.material_override = _coin_mat
+	mi.rotation.x = PI * 0.5
+	mi.visibility_range_end = 160.0
+	var root := Node3D.new()
+	var y := terrain.height(x, z) + 0.9
+	root.position = Vector3(x, y, z)
+	root.add_child(mi)
+	add_child(root)
+	_coins.append({"node": root, "base_y": y})
 
 
 ## Engellerin ve rampaların üstüne düşmesin.
@@ -120,6 +185,13 @@ func _mesh_for(id: String) -> Mesh:
 			var b := BoxMesh.new()
 			b.size = Vector3(0.75, 0.55, 0.45)
 			return b
+		ItemDB.WOOD:
+			var w := CylinderMesh.new()
+			w.top_radius = 0.16
+			w.bottom_radius = 0.16
+			w.height = 0.8
+			w.radial_segments = 7
+			return w
 		_:
 			var l := BoxMesh.new()
 			l.size = Vector3(0.2, 0.5, 0.1)
@@ -144,6 +216,19 @@ func _physics_process(delta: float) -> void:
 			EventBus.item_picked.emit(it["id"], 1)
 			node.queue_free()
 			_items.remove_at(i)
+
+	for i in range(_coins.size() - 1, -1, -1):
+		var c: Dictionary = _coins[i]
+		var cn: Node3D = c["node"]
+		if absf(cn.position.z - p.z) > 160.0:
+			continue
+		cn.rotation.y = _t * 3.0 + i
+		var cd := Vector2(cn.position.x - p.x, cn.position.z - p.z).length()
+		if cd < COIN_RADIUS and absf(cn.position.y - p.y) < 2.8:
+			Profile.add_gold(1)
+			EventBus.gold_picked.emit(1)
+			cn.queue_free()
+			_coins.remove_at(i)
 
 
 static func _mat(c: Color, emission: float) -> StandardMaterial3D:

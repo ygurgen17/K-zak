@@ -1,16 +1,18 @@
 class_name Campfire
 extends Node3D
-## Kamp ateşi: belli süre yanar, yakınında dinlenen karakterin
-## canını ve enerjisini yeniler. Odun yakındaki ağaçtan gelir.
+## Kamp ateşi: kar çukurunda, odun ve çakmakla yakılır. Belli süre yanar;
+## yakınında dinlenen karakterin canını ve enerjisini hızla yeniler.
+## Vahşi hayvanlar ateşten korkar.
 
 const DURATION := 60.0
 const RANGE := 5.0
 const HEAL_PER_SEC := 3.0
-const ENERGY_PER_SEC := 6.0
+const ENERGY_PER_SEC := 7.0
 
 var time_left := DURATION
 var _light: OmniLight3D
 var _flame: CPUParticles3D
+var _sound: AudioStreamPlayer3D
 
 
 static func nearest_in_range(tree: SceneTree, at: Vector3) -> Campfire:
@@ -84,11 +86,16 @@ func _ready() -> void:
 	_light.position.y = 0.8
 	add_child(_light)
 
+	_sound = Sfx.make_loop("fire", self, true)
+	_sound.volume_db = -4.0
+	_sound.play()
+
 
 func _process(delta: float) -> void:
 	time_left -= delta
 	if time_left <= 0.0:
 		_flame.emitting = false
+		_sound.volume_db = move_toward(_sound.volume_db, -60.0, delta * 30.0)
 		_light.light_energy = move_toward(_light.light_energy, 0.0, delta * 2.0)
 		if _light.light_energy <= 0.0 and time_left < -2.0:
 			queue_free()

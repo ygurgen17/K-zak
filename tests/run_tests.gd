@@ -20,6 +20,7 @@ func _init() -> void:
 	test_gas()
 	test_normal_jump_no_damage()
 	test_inventory()
+	test_shop_prices()
 	print("\n%d test, %d hata" % [_count, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -239,3 +240,10 @@ func test_inventory() -> void:
 	check(inv.take(ItemDB.LIGHTER) and inv.count(ItemDB.LIGHTER) == start, "eşya kullanılıyor")
 	check(not inv.take(ItemDB.MEDKIT), "olmayan eşya kullanılamıyor")
 	inv.free()
+
+
+func test_shop_prices() -> void:
+	print("Market")
+	check(Shop.upgrade_price("energy", 0) == 50 and Shop.upgrade_price("energy", 2) == 150, "geliştirme fiyatı seviyeyle artıyor")
+	check(Shop.item_price(ItemDB.WOOD) < Shop.item_price(ItemDB.LIGHTER), "odun çakmaktan ucuz")
+	check(Shop.EQUIPMENT["shovel"]["price"] == 0, "kürek başlangıçta var")

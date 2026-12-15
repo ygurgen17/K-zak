@@ -4,7 +4,7 @@ extends Node
 
 signal changed
 
-var counts := {ItemDB.FOOD: 1, ItemDB.MEDKIT: 0, ItemDB.LIGHTER: 0}
+var counts := {ItemDB.FOOD: 1, ItemDB.MEDKIT: 0, ItemDB.LIGHTER: 0, ItemDB.WOOD: 0}
 
 
 func add(id: String, amount := 1) -> void:

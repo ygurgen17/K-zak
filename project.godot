@@ -17,6 +17,8 @@ config/icon="res://icon.svg"
 
 EventBus="*res://autoload/event_bus.gd"
 InputSetup="*res://autoload/input_setup.gd"
+Profile="*res://autoload/profile.gd"
+Sfx="*res://autoload/sfx.gd"
 GameSession="*res://autoload/game_session.gd"
 
 [display]

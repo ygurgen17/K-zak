@@ -43,6 +43,8 @@ var air_spin_rate := 4.2      ## Havada dönüş hızı (rad/s)
 var gas_accel := 4.0          ## Gaz ivmesi (m/s²)
 var gas_top_speed := 24.0     ## Gazın etkili olduğu üst hız (m/s)
 var crash_duration := 1.8     ## Düşüşten kalkma süresi (s)
+var turn_mult := 1.0          ## Ekipmana göre dönüş çarpanı
+var misalign_limit := 1.0     ## Bu açıdan (rad) fazla yan inişte düşülür
 
 
 func reset(p_pos: Vector3, p_heading: float) -> void:
@@ -92,7 +94,7 @@ func _step_ground(dt: float, steer: float, brake: bool, jump: bool, terrain: Ter
 		return
 	ground_normal = n
 	var spd := vel.length()
-	var turn := lerpf(2.2, 1.25, clampf(spd / 25.0, 0.0, 1.0))
+	var turn := lerpf(2.2, 1.25, clampf(spd / 25.0, 0.0, 1.0)) * turn_mult
 	heading -= steer * turn * dt
 
 	var fwd := _on_plane(forward_flat(), n)
@@ -164,7 +166,7 @@ func _land(h: float, terrain: TerrainGen, events: Array[Dictionary]) -> void:
 		var a := forward_flat().angle_to(hv.normalized())
 		misalign = minf(a, PI - a)  # Ters (switch) iniş de geçerli
 
-	if impact > 20.0 or misalign > 1.0:
+	if impact > 20.0 or misalign > misalign_limit:
 		_crash(events, "landing", 8.0 + impact)
 		return
 	# Normal zıplama ve rampalar hasar vermez; yalnızca çok sert inişler.
