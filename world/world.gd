@@ -1,0 +1,309 @@
+class_name World
+extends Node3D
+## Dağı parça parça (chunk) üretir: arazi mesh'i, ağaçlar, kayalar,
+## rampa işaretleri, başlangıç ve bitiş noktaları.
+## Engellerin çarpışma verisini fizik sistemine sunar.
+
+const CHUNK_LEN := 60.0
+const CELL := 2.5
+const X_SPAN := 215.0
+const TERRAIN_VIEW := 520.0
+const PROP_VIEW := 360.0
+
+var terrain: TerrainGen
+var chunk_count := 0
+
+var _first_z := 0.0
+var _obstacles: Array = []  # chunk başına Array[Vector4]
+var _terrain_mat: StandardMaterial3D
+var _tree_mesh: ArrayMesh
+var _rock_mesh: Mesh
+
+const SNOW := Color(0.88, 0.91, 0.97)
+const SNOW_SHADE := Color(0.72, 0.79, 0.92)
+const ROCK := Color(0.42, 0.43, 0.47)
+
+
+## Tüm dağı üretir. İlerleme 0..1 olarak bildirilir.
+func generate_all(progress: Callable) -> void:
+	_make_shared_resources()
+	_first_z = TerrainGen.START_Z
+	var z_end := TerrainGen.LENGTH + TerrainGen.RUNOUT
+	chunk_count = ceili((z_end - _first_z) / CHUNK_LEN)
+	_obstacles.resize(chunk_count)
+	for i in chunk_count:
+		_build_chunk(i)
+		progress.call(float(i + 1) / chunk_count)
+		if i % 2 == 1:
+			await get_tree().process_frame
+	_build_landmarks()
+
+
+func chunk_index(z: float) -> int:
+	return clampi(int(floor((z - _first_z) / CHUNK_LEN)), 0, chunk_count - 1)
+
+
+## Oyuncunun yakınındaki engeller (bulunduğu ve komşu parçalar).
+func obstacles_near(z: float) -> Array[Vector4]:
+	var out: Array[Vector4] = []
+	if chunk_count == 0:
+		return out
+	var c := chunk_index(z)
+	for i in range(maxi(0, c - 1), mini(chunk_count, c + 2)):
+		out.append_array(_obstacles[i])
+	return out
+
+
+func _make_shared_resources() -> void:
+	_terrain_mat = StandardMaterial3D.new()
+	_terrain_mat.vertex_color_use_as_albedo = true
+	_terrain_mat.roughness = 0.8
+	_terrain_mat.metallic_specular = 0.35
+
+	var trunk_mat := _flat_mat(Color(0.30, 0.20, 0.13))
+	var leaf_mat := _flat_mat(Color(0.10, 0.24, 0.17))
+	var snow_mat := _flat_mat(Color(0.92, 0.95, 1.0))
+
+	_tree_mesh = ArrayMesh.new()
+	var trunk := CylinderMesh.new()
+	trunk.top_radius = 0.14
+	trunk.bottom_radius = 0.2
+	trunk.height = 1.4
+	trunk.radial_segments = 6
+	trunk.rings = 1
+	_add_parts(_tree_mesh, [[trunk, Transform3D(Basis(), Vector3(0, 0.7, 0))]], trunk_mat)
+
+	var parts_leaf: Array = []
+	var parts_snow: Array = []
+	var tiers := [[1.6, 2.4, 2.1], [1.2, 2.0, 3.3], [0.8, 1.6, 4.4]]
+	for t: Array in tiers:
+		var cone := _cone(t[0], t[1])
+		parts_leaf.append([cone, Transform3D(Basis(), Vector3(0, t[2], 0))])
+		var cap := _cone(t[0] * 0.55, t[1] * 0.42)
+		parts_snow.append([cap, Transform3D(Basis(), Vector3(0, t[2] + t[1] * 0.32, 0))])
+	_add_parts(_tree_mesh, parts_leaf, leaf_mat)
+	_add_parts(_tree_mesh, parts_snow, snow_mat)
+
+	var rock := SphereMesh.new()
+	rock.radius = 1.0
+	rock.height = 2.0
+	rock.radial_segments = 7
+	rock.rings = 4
+	rock.material = _flat_mat(Color(0.40, 0.41, 0.45))
+	_rock_mesh = rock
+
+
+func _build_chunk(i: int) -> void:
+	var zs := _first_z + i * CHUNK_LEN
+	var zmid := zs + CHUNK_LEN * 0.5
+	var cx := terrain.center_x(zmid)
+	var origin := Vector3(cx, terrain.base_y(zmid), zmid)
+
+	var nx := int(2.0 * X_SPAN / CELL) + 1
+	var nz := int(CHUNK_LEN / CELL) + 1
+	# Normaller için kenarlardan bir hücre fazla yükseklik hesaplanır.
+	var gw := nx + 2
+	var gh := nz + 2
+	var hgrid := PackedFloat32Array()
+	hgrid.resize(gw * gh)
+	for gz in gh:
+		var z := zs + (gz - 1) * CELL
+		for gx in gw:
+			var x := cx - X_SPAN + (gx - 1) * CELL
+			hgrid[gz * gw + gx] = terrain.height(x, z)
+
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	verts.resize(nx * nz)
+	norms.resize(nx * nz)
+	cols.resize(nx * nz)
+	for iz in nz:
+		for ix in nx:
+			var gi := (iz + 1) * gw + (ix + 1)
+			var x := cx - X_SPAN + ix * CELL
+			var z := zs + iz * CELL
+			var h := hgrid[gi]
+			var n := Vector3(hgrid[gi - 1] - hgrid[gi + 1], 2.0 * CELL, hgrid[gi - gw] - hgrid[gi + gw]).normalized()
+			var vi := iz * nx + ix
+			verts[vi] = Vector3(x, h, z) - origin
+			norms[vi] = n
+			var steep := 1.0 - n.y
+			# Hafif mavi-gri dalgalanma karın dokusunu ve eğimi okunur kılar.
+			var tint := terrain.forest(x * 3.0, z * 3.0)
+			var c := SNOW.lerp(SNOW_SHADE, clampf(steep * 3.5 + (tint - 0.5) * 0.35, 0.0, 1.0))
+			cols[vi] = c.lerp(ROCK, smoothstep(0.38, 0.6, steep))
+
+	var idx := PackedInt32Array()
+	idx.resize((nx - 1) * (nz - 1) * 6)
+	var k := 0
+	for iz in nz - 1:
+		for ix in nx - 1:
+			var a := iz * nx + ix
+			var b := a + 1
+			var c2 := a + nx
+			var d := c2 + 1
+			idx[k] = a; idx[k + 1] = b; idx[k + 2] = c2
+			idx[k + 3] = b; idx[k + 4] = d; idx[k + 5] = c2
+			k += 6
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+	var mi := MeshInstance3D.new()
+	mi.name = "Terrain_%d" % i
+	mi.mesh = mesh
+	mi.material_override = _terrain_mat
+	mi.position = origin
+	mi.visibility_range_end = TERRAIN_VIEW
+	add_child(mi)
+
+	_build_props(i, zs, origin)
+
+
+func _build_props(i: int, zs: float, origin: Vector3) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = terrain.seed_value * 1000 + i
+	var obstacles: Array[Vector4] = []
+	var trees: Array[Transform3D] = []
+	var rocks: Array[Transform3D] = []
+
+	for n in 170:
+		var z := zs + rng.randf() * CHUNK_LEN
+		var lx := rng.randf_range(-TerrainGen.HALF_WIDTH + 4.0, TerrainGen.HALF_WIDTH - 4.0)
+		var roll_p := rng.randf()
+		var roll_kind := rng.randf()
+		var s1 := rng.randf()
+		var s2 := rng.randf()
+		var yaw := rng.randf() * TAU
+		if z < 40.0 or z > TerrainGen.LENGTH + 15.0:
+			continue
+		var x := terrain.center_x(z) + lx
+		if terrain.near_kicker(x, z):
+			continue
+		var p := clampf(terrain.forest(x, z) * 1.35 + absf(lx) / 150.0 - 0.45, 0.0, 0.95)
+		if roll_p > p:
+			continue
+		var y := terrain.height(x, z)
+		if roll_kind < 0.82:
+			var h := lerpf(5.0, 10.5, s1)
+			var sc := h / 5.6
+			var b := Basis(Vector3.UP, yaw).scaled(Vector3(sc, sc, sc))
+			trees.append(Transform3D(b, Vector3(x, y - 0.2, z) - origin))
+			obstacles.append(Vector4(x, z, 0.35 + sc * 0.15, y + h))
+		else:
+			var s := lerpf(0.8, 2.3, s1)
+			var b := Basis(Vector3.UP, yaw).scaled(Vector3(s * 1.25, s * (0.6 + s2 * 0.4), s))
+			rocks.append(Transform3D(b, Vector3(x, y - 0.25 * s, z) - origin))
+			obstacles.append(Vector4(x, z, s * 1.05, y + s * 0.7))
+
+	_obstacles[i] = obstacles
+	_add_multimesh(_tree_mesh, trees, origin, "Trees_%d" % i)
+	_add_multimesh(_rock_mesh, rocks, origin, "Rocks_%d" % i)
+
+
+func _add_multimesh(mesh: Mesh, xforms: Array[Transform3D], origin: Vector3, node_name: String) -> void:
+	if xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xforms.size()
+	for j in xforms.size():
+		mm.set_instance_transform(j, xforms[j])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = node_name
+	mmi.multimesh = mm
+	mmi.position = origin
+	mmi.visibility_range_end = PROP_VIEW
+	add_child(mmi)
+
+
+func _build_landmarks() -> void:
+	# Başlangıç tabelası
+	var start_z := 6.0
+	var sx := terrain.center_x(start_z)
+	_add_label("KIZAK\nZirve", Vector3(sx - 9.0, terrain.height(sx - 9.0, start_z) + 4.0, start_z), Color(1, 1, 1))
+
+	# Bitiş kapısı
+	var fz := TerrainGen.LENGTH
+	var fx := terrain.center_x(fz)
+	var red := _flat_mat(Color(0.85, 0.12, 0.1))
+	for side in [-1.0, 1.0]:
+		var px: float = fx + side * 28.0
+		var pole := CylinderMesh.new()
+		pole.top_radius = 0.25
+		pole.bottom_radius = 0.25
+		pole.height = 9.0
+		pole.material = red
+		var pm := MeshInstance3D.new()
+		pm.mesh = pole
+		pm.position = Vector3(px, terrain.height(px, fz) + 4.5, fz)
+		add_child(pm)
+	var banner := BoxMesh.new()
+	banner.size = Vector3(56.0, 2.2, 0.3)
+	banner.material = red
+	var bm := MeshInstance3D.new()
+	bm.mesh = banner
+	bm.position = Vector3(fx, terrain.height(fx, fz) + 8.5, fz)
+	add_child(bm)
+	_add_label("BİTİŞ", bm.position + Vector3(0, 0, -0.4), Color(1, 1, 1), 120)
+
+	# Rampa işaret direkleri (görsel rehber)
+	var orange := _flat_mat(Color(1.0, 0.5, 0.05))
+	for k in terrain.kickers:
+		for side in [-1.0, 1.0]:
+			var x: float = k.x + side * (k.w + 0.8)
+			var flag := CylinderMesh.new()
+			flag.top_radius = 0.06
+			flag.bottom_radius = 0.06
+			flag.height = 2.2
+			flag.material = orange
+			var fm := MeshInstance3D.new()
+			fm.mesh = flag
+			fm.position = Vector3(x, terrain.height(x, k.y) + 1.1, k.y)
+			fm.visibility_range_end = PROP_VIEW
+			add_child(fm)
+
+
+func _add_label(text: String, at: Vector3, color: Color, size := 96) -> void:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = size
+	l.modulate = color
+	l.outline_size = 18
+	l.outline_modulate = Color(0.1, 0.12, 0.2)
+	l.position = at
+	l.rotation.y = PI  # Kameraya (−Z yönüne) baksın
+	add_child(l)
+
+
+static func _cone(radius: float, h: float) -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = 0.0
+	c.bottom_radius = radius
+	c.height = h
+	c.radial_segments = 7
+	c.rings = 1
+	return c
+
+
+static func _flat_mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 0.9
+	return m
+
+
+static func _add_parts(target: ArrayMesh, parts: Array, mat: Material) -> void:
+	var st := SurfaceTool.new()
+	for part: Array in parts:
+		st.append_from(part[0], 0, part[1])
+	st.commit(target)
+	target.surface_set_material(target.get_surface_count() - 1, mat)

@@ -1,0 +1,82 @@
+name: APK Derle
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.8"
+  GODOT_RELEASE: "stable"
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Godot ve export şablonlarını kur
+        run: |
+          V="${GODOT_VERSION}-${GODOT_RELEASE}"
+          cd "$RUNNER_TEMP"
+          wget -q "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_linux.x86_64.zip"
+          wget -q "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
+          unzip -q "Godot_v${V}_linux.x86_64.zip"
+          sudo mv "Godot_v${V}_linux.x86_64" /usr/local/bin/godot
+          TPL="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}"
+          mkdir -p "$TPL"
+          unzip -q "Godot_v${V}_export_templates.tpz" -d tpl
+          mv tpl/templates/* "$TPL/"
+          godot --headless --version
+
+      - name: Android SDK yolunu ayarla
+        run: |
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-${GODOT_VERSION}.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${ANDROID_SDK_ROOT}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          EOF
+
+      - name: Projeyi içe aktar
+        run: timeout 300 godot --headless --path . --import || true
+
+      - name: Testler
+        run: godot --headless --path . -s res://tests/run_tests.gd
+
+      - name: APK oluştur
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/signing/kizak.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: kizak
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: kizak-android
+        run: |
+          sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/" export_presets.cfg
+          mkdir -p build
+          godot --headless --path . --export-release "Android" build/Kizak.apk
+          test -s build/Kizak.apk
+          ls -la build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kizak-apk
+          path: build/Kizak.apk
+
+      - name: Release yayınla
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: Kızak v0.1.${{ github.run_number }}
+          files: build/Kizak.apk
+          body: |
+            Otomatik derleme: ${{ github.sha }}
+            Kurulum: Kizak.apk dosyasını telefona indir ve aç. Gerekirse "bilinmeyen kaynaklardan yükleme" iznini ver.
