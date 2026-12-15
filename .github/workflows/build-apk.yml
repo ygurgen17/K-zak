@@ -54,6 +54,11 @@ jobs:
       - name: Testler
         run: godot --headless --path . -s res://tests/run_tests.gd
 
+      - name: Menü ve senaryo testleri
+        run: |
+          timeout 300 godot --headless --path . --fixed-fps 60 -- --menutest
+          timeout 600 godot --headless --path . --fixed-fps 60 -- --scenario
+
       - name: APK oluştur
         env:
           GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/signing/kizak.keystore

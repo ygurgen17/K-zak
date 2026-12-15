@@ -278,6 +278,9 @@ func show_menu() -> void:
 func _start(index: int) -> void:
 	Sfx.play("click", -6.0)
 	_menu.visible = false
+	_game_root.visible = true
+	touch.visible = true
+	touch.walk_mode = false
 	start_requested.emit(index)
 
 

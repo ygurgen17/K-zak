@@ -30,7 +30,7 @@ var _save_timer := 0.0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var args := OS.get_cmdline_user_args()
-	if "--autoplay" in args or "--scenario" in args or "--yetitest" in args or "--shots2" in args:
+	if "--autoplay" in args or "--scenario" in args or "--yetitest" in args or "--shots2" in args or "--menutest" in args:
 		persist = false
 	_defaults()
 	if persist:

@@ -98,6 +98,8 @@ func _ready() -> void:
 		add_child(load("res://tests/scenario.gd").new())
 	if "--yetitest" in OS.get_cmdline_user_args():
 		add_child(load("res://tests/yeti_test.gd").new())
+	if "--menutest" in OS.get_cmdline_user_args():
+		add_child(load("res://tests/menu_test.gd").new())
 	if "--shots2" in OS.get_cmdline_user_args():
 		add_child(load("res://tests/shots.gd").new())
 
