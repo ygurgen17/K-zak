@@ -12,6 +12,7 @@ const ITEM_PRICES := {
 	ItemDB.WATER: 10,
 	ItemDB.BANDAGE: 25,
 	ItemDB.REPAIR: 50,
+	ItemDB.TRAP: 40,
 }
 
 ## Yuvalar ve sırayla modelleri. Değerler çarpan / doğrudan istatistiktir.
@@ -19,6 +20,8 @@ const SLOTS := {
 	"ride": "Sürüş",
 	"jacket": "Mont",
 	"weapon": "Silah",
+	"helmet": "Kask",
+	"gloves": "Eldiven",
 }
 
 const MODELS := {
@@ -48,11 +51,21 @@ const MODELS := {
 		"desc": "Üşüme %40 daha yavaş.", "cold": 0.6},
 	"jacket_polar": {"slot": "jacket", "name": "Kutup Montu", "price": 1000,
 		"desc": "Üşüme %70 daha yavaş.", "cold": 0.3},
+	# Kask: düşüş hasarı çarpanı
+	"helmet_none": {"slot": "helmet", "name": "Kasksız", "price": 0, "desc": "Koruma yok.", "crash": 1.0},
+	"helmet_basic": {"slot": "helmet", "name": "Kask", "price": 300, "desc": "Düşüş hasarı %40 az.", "crash": 0.6},
+	"helmet_pro": {"slot": "helmet", "name": "Pro kask", "price": 800, "desc": "Düşüş hasarı %60 az, baş yarası yok.", "crash": 0.4, "no_head": true},
+	# Eldiven: soğuk ve vuruş
+	"gloves_none": {"slot": "gloves", "name": "Eldivensiz", "price": 0, "desc": "Eller üşür.", "cold": 1.0, "dmg": 0},
+	"gloves_winter": {"slot": "gloves", "name": "Kışlık eldiven", "price": 250, "desc": "Üşüme %15 az.", "cold": 0.85, "dmg": 0},
+	"gloves_combat": {"slot": "gloves", "name": "Savaş eldiveni", "price": 600, "desc": "Üşüme %25 az, vuruş +1.", "cold": 0.75, "dmg": 1},
 	# Silah: vuruş hasarı ve menzil
 	"weapon_stick": {"slot": "weapon", "name": "Sopa", "price": 0,
 		"desc": "Hasar 1. Kurdu 2 vuruşta devirir.", "damage": 1, "reach": 2.8},
 	"weapon_iceaxe": {"slot": "weapon", "name": "Buz Baltası", "price": 450,
 		"desc": "Hasar 2. Kurdu tek vuruşta devirir.", "damage": 2, "reach": 3.0},
+	"weapon_bow": {"slot": "weapon", "name": "Ok ve yay", "price": 900,
+		"desc": "Uzaktan vur: 40 m menzil, hasar 2.", "damage": 2, "reach": 40.0, "ranged": true},
 	"weapon_spear": {"slot": "weapon", "name": "Mızrak", "price": 1100,
 		"desc": "Hasar 3, uzun menzil. Ayıya karşı en iyisi.", "damage": 3, "reach": 3.8},
 }
@@ -73,7 +86,7 @@ const UPGRADES := {
 }
 
 ## Varsayılan (bedava) modeller.
-const DEFAULTS := {"ride": "board_wood", "jacket": "jacket_thin", "weapon": "weapon_stick"}
+const DEFAULTS := {"ride": "board_wood", "jacket": "jacket_thin", "weapon": "weapon_stick", "helmet": "helmet_none", "gloves": "gloves_none"}
 
 
 static func item_price(id: String) -> int:

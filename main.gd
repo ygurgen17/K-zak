@@ -30,6 +30,7 @@ func _ready() -> void:
 	level = GameSession.level()
 	TerrainGen.LENGTH = level.get("length", 2400.0)
 	terrain = TerrainGen.new(level["seed"])
+	terrain.ice_bias = level.get("ice_bias", 0.0)
 	_setup_environment()
 
 	hud = Hud.new()
@@ -94,7 +95,12 @@ func _ready() -> void:
 		add_child(yeti)
 		var p := player.physics.pos
 		yeti.setup(terrain, player, Vector3(p.x, 0, p.z - 70.0))
+		yeti.boss = level.get("boss", false)
+		yeti.speed_mult = level.get("yeti_speed", 1.0)
 		hud.yeti = yeti
+		yeti.boss_defeated.connect(func() -> void:
+			if state == State.PLAYING:
+				_on_finished())
 
 	weather = Weather.new()
 	weather.name = "Weather"
@@ -280,6 +286,13 @@ func _physics_process(delta: float) -> void:
 	_check_hints()
 	if level.get("endless", false):
 		_endless_tick()
+	elif level.get("boss", false) and yeti and not yeti.defeated:
+		# Boss yenilmeden çıkış yok: bitişte görünmez duvar
+		if player.physics.pos.z > TerrainGen.LENGTH - 350.0:
+			EventBus.hint.emit("boss", "Yeti'yi yenmeden çıkamazsın! İn, kapan kur; Yeti kapana kısılınca VUR (6 vuruş)")
+		if player.physics.pos.z > TerrainGen.LENGTH + 120.0:
+			player.physics.pos.z = TerrainGen.LENGTH + 120.0
+			player.physics.vel.z = minf(player.physics.vel.z, 0.0)
 	elif player.physics.pos.z >= TerrainGen.LENGTH:
 		_on_finished()
 

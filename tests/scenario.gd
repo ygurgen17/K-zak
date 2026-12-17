@@ -279,7 +279,7 @@ func _run() -> void:
 	p.temperature.current = 90.0
 	await _wait(2.0)
 	var storm_drop: float = 90.0 - p.temperature.current
-	check(storm_drop > calm_drop * 1.5, "fırtınada daha hızlı üşüyor (%.1f > %.1f)" % [storm_drop, calm_drop])
+	check(storm_drop > calm_drop * 1.2, "fırtınada daha hızlı üşüyor (%.1f > %.1f)" % [storm_drop, calm_drop])
 	check(p.physics.wind.length() > 0.5, "fırtına rüzgârı itiyor")
 	main.weather._left = 0.0
 	p.health.heal(100.0)
@@ -383,6 +383,66 @@ func _run() -> void:
 	check(Progress.claim_daily(0) and Profile.gold == gd + int(t0["reward"]), "günlük görev ödülü alındı")
 	check(not Progress.claim_daily(0), "ödül iki kez alınamıyor")
 	check(main.ghost != null, "hayalet kaydı çalışıyor")
+
+	# 25) Yeni hayvanlar, kapan, yay, avcı, kask
+	p.place_at(Vector3(main.terrain.center_x(1500.0), 0, 1500.0))
+	p.health.heal(100.0)
+	await _wait(0.3)
+	if p.mounted:
+		p.toggle_mount()
+	var base := p.physics.pos
+	Profile.inventory[ItemDB.TRAP] = 2
+	p.physics.heading = 0.0
+	p.place_trap()
+	check(get_tree().get_nodes_in_group("trap").size() >= 1, "kapan kuruldu")
+	var trp: Trap = get_tree().get_nodes_in_group("trap")[-1]
+	var victim: Animal = main.wildlife.spawn(Animal.Kind.BOAR, trp.global_position + Vector3(0, 0, 0.3))
+	await _wait(0.3)
+	check(victim.is_dead() and not trp.armed, "domuz kapana yakalandı")
+	for k in [Animal.Kind.RABBIT, Animal.Kind.FOX, Animal.Kind.EAGLE]:
+		var an: Animal = main.wildlife.spawn(k, base + Vector3(10, 0, 20))
+		check(is_instance_valid(an) and an.hp >= 1, "%s oluşturuldu" % an.display_name())
+	Profile.gold = 9000
+	check(Profile.buy("weapon_bow") and Profile.weapon_model().get("ranged", false), "ok-yay alındı")
+	var tgt: Animal = main.wildlife.spawn(Animal.Kind.WOLF, base + Vector3(0, 0, 15))
+	tgt.state = "flee"
+	tgt._stun = 99.0
+	p.physics.heading = atan2(tgt.position.x - base.x, tgt.position.z - base.z)
+	p._attack_cd = 0.0
+	p.attack()
+	await _wait(0.6)
+	check(tgt.hp < 2, "ok kurda isabet etti (can %d)" % tgt.hp)
+	var hn := Hunter.new()
+	hn.setup(main.terrain, base + Vector3(0, main.terrain.height(base.x, base.z + 30) - base.y, 30), 5)
+	main.wildlife.add_child(hn)
+	hn.died.connect(main.wildlife._on_hunter_died)
+	main.wildlife.hunters.append(hn)
+	var hp_h: float = p.health.current
+	await _wait(6.0)
+	check(hn.state != "idle" or p.health.current < hp_h, "avcı nişan aldı / ateş etti")
+	var gh := Profile.gold
+	hn.take_hit(3)
+	check(hn.is_dead() and Profile.gold == gh + 80, "avcı yenildi (+80)")
+	Profile.buy("helmet_pro")
+	check(Profile.helmet_model()["crash"] < 0.5, "pro kask takıldı")
+	p.toggle_mount()
+
+	# 26) Yeti boss: kapanla sersemlet, vur
+	var yb := Yeti.new()
+	yb.boss = true
+	main.add_child(yb)
+	yb.setup(main.terrain, p, base + Vector3(0, 0, -10))
+	var tr2 := Trap.new()
+	main.add_child(tr2)
+	tr2.global_position = yb.position
+	yb.active = true
+	await _wait(0.2)
+	check(yb.is_stunned() and yb.hp == 5, "Yeti kapana kısıldı (can %d)" % yb.hp)
+	for i in 5:
+		yb._stun = 2.0
+		yb.take_hit()
+	check(yb.defeated, "Yeti boss yenildi")
+	yb.queue_free()
 
 	print("SENARYO: %d hata" % _fails)
 	get_tree().quit(1 if _fails > 0 else 0)

@@ -297,14 +297,14 @@ func show_menu() -> void:
 		var b := Button.new()
 		var locked := i > Profile.unlocked
 		b.text = ("Bölüm %d" % (i + 1)) + ("\n(kilitli)" if locked else "\n" + Progress.star_text(Profile.stars.get(str(i), 0)))
-		b.custom_minimum_size = Vector2(170, 70)
-		b.add_theme_font_size_override("font_size", 20)
+		b.custom_minimum_size = Vector2(148, 70)
+		b.add_theme_font_size_override("font_size", 19)
 		b.disabled = locked
 		b.pressed.connect(func() -> void: _start(i))
 		_menu_levels.add_child(b)
 	var eb := Button.new()
 	eb.text = "Sonsuz\n" + ("(kilitli)" if Profile.unlocked < 1 else "Rekor %d m" % int(Profile.best_distance))
-	eb.custom_minimum_size = Vector2(170, 70)
+	eb.custom_minimum_size = Vector2(148, 70)
 	eb.add_theme_font_size_override("font_size", 20)
 	eb.disabled = Profile.unlocked < 1
 	eb.pressed.connect(func() -> void:
@@ -605,8 +605,8 @@ func _build() -> void:
 	levels_row.add_theme_constant_override("separation", 10)
 	for i in GameSession.LEVELS.size():
 		var lb := Button.new()
-		lb.text = "Bölüm %d" % (i + 1)
-		lb.custom_minimum_size = Vector2(110, 52)
+		lb.text = "B%d" % (i + 1)
+		lb.custom_minimum_size = Vector2(80, 52)
 		lb.add_theme_font_size_override("font_size", 20)
 		lb.pressed.connect(func() -> void: level_requested.emit(i))
 		levels_row.add_child(lb)

@@ -7,13 +7,21 @@ extends Node3D
 ## - Hepsinin canı vardır: silahla vurulabilir. Büyüklüğe göre çarpışma:
 ##   küçük hayvanı hızla devirirsin, büyük hayvana çarparsan sen düşersin.
 
-enum Kind { WOLF, BEAR, DEER }
+enum Kind { WOLF, BEAR, DEER, BOAR, RABBIT, FOX, EAGLE }
 
 const STATS := {
 	Kind.WOLF: {"name": "Kurt", "speed": 10.5, "aggro": 30.0, "damage": 7.0, "reach": 1.4,
 		"height": 1.0, "hp": 2, "radius": 0.8, "gold": 30, "meat": 1},
 	Kind.BEAR: {"name": "Ayı", "speed": 8.0, "aggro": 26.0, "damage": 18.0, "reach": 1.9,
 		"height": 1.7, "hp": 6, "radius": 1.3, "gold": 120, "meat": 3},
+	Kind.BOAR: {"name": "Yaban domuzu", "speed": 11.5, "aggro": 24.0, "damage": 12.0, "reach": 1.5,
+		"height": 1.0, "hp": 3, "radius": 0.9, "gold": 40, "meat": 2},
+	Kind.RABBIT: {"name": "Tavşan", "speed": 9.0, "aggro": 0.0, "damage": 0.0, "reach": 0.0,
+		"height": 0.5, "hp": 1, "radius": 0.4, "gold": 10, "meat": 1},
+	Kind.FOX: {"name": "Tilki", "speed": 12.0, "aggro": 0.0, "damage": 0.0, "reach": 0.0,
+		"height": 0.7, "hp": 1, "radius": 0.5, "gold": 20, "meat": 1},
+	Kind.EAGLE: {"name": "Kartal", "speed": 18.0, "aggro": 35.0, "damage": 8.0, "reach": 1.6,
+		"height": 99.0, "hp": 1, "radius": 0.7, "gold": 35, "meat": 1},
 	Kind.DEER: {"name": "Geyik", "speed": 13.0, "aggro": 0.0, "damage": 0.0, "reach": 0.0,
 		"height": 1.5, "hp": 1, "radius": 0.9, "gold": 20, "meat": 2},
 }
@@ -106,6 +114,8 @@ func tick(delta: float, player: Player, noise_radius: float, safe_zone: bool) ->
 	if is_dead():
 		_dead_time += delta
 		rotation.z = lerpf(rotation.z, PI * 0.5, 1.0 - exp(-6.0 * delta))
+		if kind == Kind.EAGLE:
+			position.y = move_toward(position.y, terrain.height(position.x, position.z) + 0.3, 15.0 * delta)
 		if _dead_time > 8.0:
 			queue_free()
 		return
@@ -119,9 +129,14 @@ func tick(delta: float, player: Player, noise_radius: float, safe_zone: bool) ->
 	_cooldown -= delta
 	_stun -= delta
 
+	if kind == Kind.EAGLE:
+		_eagle(delta, player)
+		return
 	var target := Vector2.ZERO
-	if kind == Kind.DEER:
-		target = _deer_brain(delta, to, d, speed, noise_radius)
+	if kind == Kind.DEER or kind == Kind.RABBIT:
+		target = _deer_brain(delta, to, d, speed, noise_radius * (0.6 if kind == Kind.RABBIT else 1.0))
+	elif kind == Kind.FOX:
+		target = _fox_brain(delta, to, d, speed, player)
 	else:
 		target = _predator_brain(delta, to, d, speed, fear, player_down)
 
@@ -137,6 +152,7 @@ func tick(delta: float, player: Player, noise_radius: float, safe_zone: bool) ->
 		rotation.y = atan2(vel2.x, vel2.y)
 	_animate(delta)
 	_collide_with_player(player, d)
+	_check_traps()
 
 	if kind != Kind.DEER and state == "chase" and _cooldown <= 0.0 and d < stat("reach") and not player_down:
 		# Kendisinden hızlı kayan oyuncuyu ısıramaz; yavaşlayan ya da duran yakalanır.
@@ -206,6 +222,100 @@ func _deer_brain(delta: float, to: Vector2, d: float, speed: float, noise_radius
 	return _wander_step(delta)
 
 
+## Tilki: ürkek ama meraklı. İnmiş oyuncunun çantasından yiyecek çalar.
+func _fox_brain(delta: float, to: Vector2, d: float, speed: float, player: Player) -> Vector2:
+	if state == "flee":
+		_flee_time -= delta
+		if _flee_time <= 0.0:
+			state = "return"
+		return -to.normalized() * speed if d > 0.01 else Vector2.ZERO
+	if player.mounted and d < 18.0:
+		state = "flee"
+		_flee_time = 3.0
+		return -to.normalized() * speed
+	if not player.mounted and d < 25.0 and (player.inventory.has(ItemDB.MEAT) or player.inventory.has(ItemDB.FOOD)):
+		if d < 1.4:
+			var item := ItemDB.MEAT if player.inventory.has(ItemDB.MEAT) else ItemDB.FOOD
+			player.inventory.take(item)
+			EventBus.message.emit("Tilki %s çaldı!" % ItemDB.display_name(item).to_lower())
+			EventBus.hint.emit("fox", "Tilkiler yiyecek çalar: yaklaşınca VUR")
+			state = "flee"
+			_flee_time = 6.0
+			return -to.normalized() * speed
+		return to.normalized() * 4.0  # Sinsice yaklaşır
+	if state == "return":
+		var back := Vector2(home.x - position.x, home.z - position.z)
+		if back.length() < 3.0:
+			state = "idle"
+		return back.normalized() * 2.5 if back.length() > 0.5 else Vector2.ZERO
+	return _wander_step(delta)
+
+
+var _orbit := 0.0
+var _alt := 14.0
+
+
+## Kartal: pistin üstünde süzülür, havadaki (zıplayan) oyuncuya dalış yapar.
+func _eagle(delta: float, player: Player) -> void:
+	_cooldown -= delta
+	_stun -= delta
+	_phase += delta * 9.0
+	for i in _legs.size():
+		_legs[i].rotation.z = sin(_phase) * 0.6 * (1.0 if i == 0 else -1.0)
+	var pp := player.physics.pos
+	var ground := terrain.height(position.x, position.z)
+	match state:
+		"idle":
+			_orbit += delta * 0.5
+			var c := Vector3(home.x + cos(_orbit) * 14.0, 0, home.z + sin(_orbit) * 14.0)
+			c.y = terrain.height(c.x, c.z) + _alt
+			_move3(c, 8.0, delta)
+			var hd := Vector2(pp.x - position.x, pp.z - position.z).length()
+			if hd < float(stat("aggro")) and not player.physics.grounded and player.mounted and _cooldown <= 0.0 and not player.health.is_dead:
+				state = "dive"
+				EventBus.message.emit("Kartal dalışta!")
+				EventBus.hint.emit("eagle", "Kartallar havadayken saldırır: dalışta VUR ya da alçak kal")
+				Sfx.play_at("howl", global_position, -2.0)
+		"dive":
+			_move3(pp + Vector3(0, 1.2, 0), float(stat("speed")), delta)
+			if position.distance_to(pp + Vector3(0, 1.2, 0)) < float(stat("reach")):
+				_attack(player)
+				if player.mounted and not player.physics.grounded:
+					player.physics.vel *= 0.75
+				state = "climb"
+				_cooldown = 6.0
+			elif position.y < ground + 1.0 or _cooldown < -6.0:
+				state = "climb"
+		"climb":
+			_move3(Vector3(home.x, terrain.height(home.x, home.z) + _alt, home.z), 10.0, delta)
+			if position.y > ground + _alt - 2.0:
+				state = "idle"
+
+
+func _move3(target: Vector3, spd: float, delta: float) -> void:
+	var dir := target - position
+	if dir.length() > 0.05:
+		position += dir.normalized() * minf(spd * delta, dir.length())
+		rotation.y = atan2(dir.x, dir.z)
+
+
+## Tuzağa basarsa yakalanır.
+func _check_traps() -> void:
+	for n in get_tree().get_nodes_in_group("trap"):
+		var t := n as Trap
+		if t and t.armed and Vector2(t.global_position.x - position.x, t.global_position.z - position.z).length() < 0.9 + float(stat("radius")) * 0.5:
+			t.spring()
+			if kind == Kind.BEAR:
+				_stun = 5.0
+				take_hit(2, t.global_position)
+				EventBus.message.emit("Ayı tuzağa yakalandı!")
+			else:
+				hp = 0
+				_die()
+				EventBus.message.emit("%s tuzağa yakalandı!" % display_name())
+			return
+
+
 func _wander_step(delta: float) -> Vector2:
 	_wander_time -= delta
 	if _wander_time <= 0.0:
@@ -272,6 +382,16 @@ func _collide_with_player(player: Player, d: float) -> void:
 		Kind.BEAR:
 			player.knock_down("Ayıya çarptın!", 15.0)
 			_stun = 1.0
+		Kind.BOAR:
+			# Orta-büyük: domuz seni devirir
+			player.knock_down("Yaban domuzuna çarptın!", 10.0)
+			_stun = 1.0
+		Kind.RABBIT, Kind.FOX:
+			# Küçük: hızla çarparsan devrilir
+			if spd > RAM_SPEED * 0.6:
+				EventBus.message.emit("%s devrildi!" % display_name())
+				hp = 0
+				_die()
 
 
 func _attack(player: Player) -> void:
@@ -279,7 +399,7 @@ func _attack(player: Player) -> void:
 	player.health.damage(dmg, "animal")
 	if kind == Kind.BEAR and player.mounted:
 		player.physics.vel *= 0.4  # Ayı pençesi yavaşlatır
-	Sfx.play("bite" if kind == Kind.WOLF else "roar", -2.0)
+	Sfx.play("bite" if kind != Kind.BEAR else "roar", -2.0)
 	EventBus.message.emit("%s saldırdı! -%d can" % [display_name(), int(dmg)])
 
 
@@ -314,6 +434,24 @@ func _build_visual() -> void:
 			dark = Color(0.15, 0.1, 0.07)
 			s = 1.6
 			body_w = 1.3
+		Kind.BOAR:
+			fur = Color(0.25, 0.18, 0.13)
+			dark = Color(0.12, 0.09, 0.07)
+			s = 0.95
+			body_w = 1.3
+			leg_scale = 0.7
+		Kind.RABBIT:
+			fur = Color(0.93, 0.93, 0.95)
+			dark = Color(0.75, 0.72, 0.72)
+			s = 0.38
+			leg_scale = 0.8
+		Kind.FOX:
+			fur = Color(0.9, 0.45, 0.12)
+			dark = Color(0.2, 0.12, 0.08)
+			s = 0.7
+		Kind.EAGLE:
+			_build_eagle()
+			return
 		Kind.DEER:
 			fur = Color(0.62, 0.42, 0.25) if small else Color(0.5, 0.33, 0.2)
 			dark = Color(0.3, 0.2, 0.12)
@@ -343,6 +481,16 @@ func _build_visual() -> void:
 	for side in [-1.0, 1.0]:
 		var ear_size := Vector3(0.1, 0.1, 0.06) if kind == Kind.BEAR else Vector3(0.08, 0.14, 0.06)
 		_box(ear_size * s, Vector3(side * 0.1 * s, body_y + neck_up + 0.2 * s, 0.6 * s), md)
+	if kind == Kind.BOAR:
+		for side in [-1.0, 1.0]:
+			var tusk := _box(Vector3(0.04, 0.16, 0.04), Vector3(side * 0.1 * s, body_y + neck_up - 0.12 * s, 1.0 * s), _mat(Color(0.95, 0.92, 0.85)))
+			tusk.rotation.x = -0.5
+	if kind == Kind.RABBIT:
+		for side in [-1.0, 1.0]:
+			_box(Vector3(0.05, 0.25, 0.04), Vector3(side * 0.05, body_y + neck_up + 0.2, 0.25), m)
+	if kind == Kind.FOX:
+		var ft := _box(Vector3(0.16, 0.16, 0.6), Vector3(0, body_y + 0.05, -0.75 * s), m)
+		ft.rotation.x = 0.4
 	if kind == Kind.WOLF:
 		var tail := _box(Vector3(0.1, 0.1, 0.5), Vector3(0, body_y + 0.1, -0.7), m)
 		tail.rotation.x = 0.6
@@ -360,6 +508,28 @@ func _build_visual() -> void:
 		leg.position.y = -leg_h * 0.5
 		pivot.add_child(leg)
 		_legs.append(pivot)
+
+
+func _build_eagle() -> void:
+	var brown := _mat(Color(0.35, 0.22, 0.12))
+	var white := _mat(Color(0.95, 0.95, 0.92))
+	var beak := _mat(Color(0.95, 0.75, 0.15))
+	_box(Vector3(0.35, 0.3, 0.9), Vector3.ZERO, brown)
+	_box(Vector3(0.24, 0.24, 0.26), Vector3(0, 0.12, 0.52), white)
+	_box(Vector3(0.08, 0.08, 0.14), Vector3(0, 0.08, 0.7), beak)
+	_box(Vector3(0.4, 0.06, 0.3), Vector3(0, 0, -0.55), brown)
+	for side in [-1.0, 1.0]:
+		var wing := Node3D.new()
+		wing.position = Vector3(side * 0.15, 0.05, 0)
+		add_child(wing)
+		var w := MeshInstance3D.new()
+		var wm := BoxMesh.new()
+		wm.size = Vector3(1.3, 0.05, 0.5)
+		w.mesh = wm
+		w.material_override = brown
+		w.position = Vector3(side * 0.65, 0, 0)
+		wing.add_child(w)
+		_legs.append(wing)
 
 
 func _box(size: Vector3, at: Vector3, mat: Material) -> MeshInstance3D:

@@ -12,6 +12,7 @@ var pickups: Pickups
 var world: World
 var active := true
 var animals: Array[Animal] = []
+var hunters: Array[Hunter] = []
 ## true: hayvanlar oyuncunun önünde üretilir (sonsuz mod).
 var lazy := false
 var _specs: Array = []  # [z, kind, pos, ambush]
@@ -53,6 +54,34 @@ func setup(p_terrain: TerrainGen, p_world: World, p_player: Player, p_pickups: P
 			_queue(Animal.Kind.DEER, Vector3(cx + rng.randf_range(-6, 6), 0, z + rng.randf_range(-6, 6)), false)
 		z += level["deer_spacing"] * rng.randf_range(0.8, 1.2)
 
+	# Diğer türler: [tür, ayar, sürü boyutu]
+	for spec: Array in [[Animal.Kind.BOAR, "boar_spacing", 1], [Animal.Kind.RABBIT, "rabbit_spacing", 2],
+			[Animal.Kind.FOX, "fox_spacing", 1], [Animal.Kind.EAGLE, "eagle_spacing", 1]]:
+		var sp: float = level.get(spec[1], 9999.0)
+		if sp >= 5000.0:
+			continue
+		z = 200.0 + rng.randf_range(0.0, sp * 0.5)
+		while z < TerrainGen.LENGTH - 100.0:
+			var side := -1.0 if rng.randf() < 0.5 else 1.0
+			var cx := terrain.center_x(z) + side * rng.randf_range(8.0, 30.0)
+			if spec[0] == Animal.Kind.EAGLE:
+				cx = terrain.center_x(z)
+			for i in int(spec[2]):
+				_queue(spec[0], Vector3(cx + rng.randf_range(-3, 3), 0, z + rng.randf_range(-3, 3)), false)
+			z += sp * rng.randf_range(0.8, 1.2)
+	var hs: float = level.get("hunter_spacing", 9999.0)
+	if hs < 5000.0:
+		z = 250.0
+		while z < TerrainGen.LENGTH - 100.0:
+			var side := -1.0 if rng.randf() < 0.5 else 1.0
+			var at := Vector3(terrain.center_x(z) + side * rng.randf_range(16.0, 26.0), 0, z)
+			at.y = terrain.height(at.x, at.z)
+			var h := Hunter.new()
+			h.setup(terrain, at, hunters.size() + 31)
+			add_child(h)
+			h.died.connect(_on_hunter_died)
+			hunters.append(h)
+			z += hs * rng.randf_range(0.8, 1.2)
 	if level.get("ambush", false):
 		_place_ambushes(rng)
 	_specs.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
@@ -100,6 +129,8 @@ func nearest_alive(at: Vector3, reach: float) -> Animal:
 	for a in animals:
 		if not is_instance_valid(a) or a.is_dead():
 			continue
+		if absf(a.position.y - at.y) > 3.5:
+			continue  # Yüksekte süzülen kartala yetişilmez
 		var d := Vector2(a.position.x - at.x, a.position.z - at.z).length() - float(a.stat("radius"))
 		if d < best_d:
 			best_d = d
@@ -116,6 +147,20 @@ func noise_radius() -> float:
 		r += 15.0
 	r += _landing_noise * 30.0
 	return r
+
+
+func nearest_hunter(at: Vector3, reach: float) -> Hunter:
+	for h in hunters:
+		if is_instance_valid(h) and not h.is_dead() and Vector2(h.position.x - at.x, h.position.z - at.z).length() < reach and absf(h.position.y + 1.0 - at.y) < 2.5:
+			return h
+	return null
+
+
+func _on_hunter_died(h: Hunter) -> void:
+	Profile.add_gold(80)
+	pickups.spawn_drop(ItemDB.FOOD, h.position + Vector3(0.8, 0, 0))
+	pickups.spawn_drop(ItemDB.LIGHTER, h.position + Vector3(-0.8, 0, 0))
+	EventBus.animal_killed.emit("Avcı", 80)
 
 
 func _on_died(a: Animal) -> void:
@@ -148,3 +193,11 @@ func _physics_process(delta: float) -> void:
 		if near:
 			var safe := Cabin.nearest_in_range(get_tree(), a.global_position, Cabin.SAFE_RANGE) != null
 			a.tick(delta, player, noise, safe)
+	var player_safe := player.inside or Cabin.nearest_in_range(get_tree(), player.physics.pos, Cabin.SAFE_RANGE) != null
+	for i in range(hunters.size() - 1, -1, -1):
+		var h := hunters[i]
+		if not is_instance_valid(h):
+			hunters.remove_at(i)
+			continue
+		if absf(h.position.z - pz) < ACTIVE_RANGE:
+			h.tick(delta, player, player_safe)

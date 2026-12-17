@@ -240,15 +240,33 @@ func attack() -> void:
 	_attack_anim = 0.3
 	energy.drain(ATTACK_ENERGY)
 	Sfx.play("jump", -6.0, 0.15)
+	if w.get("ranged", false):
+		var ar := Arrow.new()
+		# Eğim boyunca nişan: ok yamaçla paralel uçar
+		var n := terrain.normal(physics.pos.x, physics.pos.z)
+		ar.dir = (BoardPhysics._on_plane(physics.forward_flat(), n) + Vector3(0, 0.04, 0)).normalized()
+		ar.damage = int(w["damage"]) + int(Profile.gloves_model()["dmg"])
+		ar.wildlife = wildlife
+		get_parent().add_child(ar)
+		ar.global_position = physics.pos + Vector3(0, 1.3, 0) + ar.dir * 0.8
+		_attack_cd = 0.9
+		Sfx.play("bow", -3.0)
+		return
 	var yeti := get_tree().get_first_node_in_group("yeti") as Yeti
-	if yeti and yeti.global_position.distance_to(physics.pos) < float(w["reach"]) + 2.0:
-		EventBus.message.emit("Yeti'ye silah işlemez: KAÇ!")
+	if yeti and yeti.global_position.distance_to(physics.pos) < float(w["reach"]) + 2.5:
+		if not yeti.take_hit():
+			EventBus.message.emit("Yeti'ye silah işlemez: KAÇ!" if not yeti.boss else "Önce kapanla sersemlet!")
 		return
 	if wildlife == null:
 		return
+	var hunter := wildlife.nearest_hunter(physics.pos, float(w["reach"]) + 0.5)
+	if hunter:
+		hunter.take_hit(int(w["damage"]) + int(Profile.gloves_model()["dmg"]))
+		Sfx.play("chop", -2.0)
+		return
 	var target := wildlife.nearest_alive(physics.pos, w["reach"])
 	if target:
-		target.take_hit(maxi(1, int(w["damage"]) - (1 if needs.injury == "arm" else 0)), physics.pos)
+		target.take_hit(maxi(1, int(w["damage"]) + int(Profile.gloves_model()["dmg"]) - (1 if needs.injury == "arm" else 0)), physics.pos)
 		Sfx.play("chop", -2.0)
 
 
@@ -259,7 +277,7 @@ func knock_down(msg: String, damage: float) -> void:
 	physics.force_crash()
 	streak = 0
 	if damage > 0.0:
-		health.damage(damage, "collision")
+		health.damage(damage * float(Profile.helmet_model()["crash"]), "collision")
 	EventBus.player_crashed.emit("animal")
 	EventBus.message.emit(msg)
 
@@ -352,6 +370,9 @@ func use_item(id: String) -> void:
 	if id == ItemDB.LIGHTER or id == ItemDB.WOOD:
 		try_light_fire()
 		return
+	if id == ItemDB.TRAP:
+		place_trap()
+		return
 	if not inventory.has(id):
 		EventBus.message.emit("%s yok" % ItemDB.display_name(id))
 		return
@@ -401,6 +422,23 @@ func use_item(id: String) -> void:
 	if id == ItemDB.REPAIR:
 		parts.append("tahta tamir edildi")
 	EventBus.message.emit("%s: %s" % [ItemDB.display_name(id), ", ".join(parts)])
+
+
+## Kapan kur (inmişken, önüne).
+func place_trap() -> void:
+	if mounted:
+		EventBus.message.emit("Kapan kurmak için dur ve in")
+		return
+	if not inventory.take(ItemDB.TRAP):
+		EventBus.message.emit("Kapan yok: marketten al")
+		return
+	var t := Trap.new()
+	get_parent().add_child(t)
+	var at := physics.pos + physics.forward_flat() * 1.4
+	at.y = terrain.height(at.x, at.z) + 0.03
+	t.global_position = at
+	EventBus.message.emit("Kapan kuruldu")
+	Sfx.play("chop", -4.0)
 
 
 ## Ateş başında ya da kulübede mi (pişirme, kar eritme)?
@@ -629,7 +667,7 @@ func _update_temperature(delta: float) -> void:
 	if health.is_dead or not controls_enabled:
 		return
 	var night := day_night.night_factor() if day_night else 0.0
-	var cold := level_cold * float(Profile.jacket_model()["cold"]) * (1.0 + 0.5 * night) * (1.0 + 1.5 * storm)
+	var cold := level_cold * float(Profile.jacket_model()["cold"]) * float(Profile.gloves_model()["cold"]) * (1.0 + 0.5 * night) * (1.0 + 1.5 * storm)
 	if Cabin.nearest_in_range(get_tree(), physics.pos) != null and not mounted:
 		temperature.change(Cabin.WARM_PER_SEC * delta)
 	elif Campfire.nearest_in_range(get_tree(), physics.pos) != null:
@@ -671,13 +709,15 @@ func _spend_energy(delta: float, jumped: bool) -> void:
 func _handle_event(e: Dictionary) -> void:
 	match e["type"]:
 		"damage":
-			health.damage(e["amount"], e["source"])
+			health.damage(e["amount"] * float(Profile.helmet_model()["crash"]), e["source"])
 		"crash":
 			streak = 0
 			_wear(6.0 if e["source"] == "obstacle" else 4.0)
-			if needs.injury == "" and randf() < 0.35:
+			if needs.injury == "" and randf() < 0.35 * float(Profile.helmet_model()["crash"]):
 				var kinds := ["leg", "arm", "head"]
-				var k: String = kinds[randi() % 3]
+				if Profile.helmet_model().get("no_head", false):
+					kinds = ["leg", "arm"]
+				var k: String = kinds[randi() % kinds.size()]
 				needs.injure(k)
 				if k == "head":
 					health.damage(10.0, "injury")

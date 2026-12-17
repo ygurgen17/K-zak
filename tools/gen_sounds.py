@@ -207,11 +207,25 @@ def eat():
     return np.concatenate(parts)
 
 
+def shot():
+    a = t(0.6)
+    crack = hp(noise(0.6), 1200) * decay(len(a), 0.02)
+    boom = lp(noise(0.6), 300) * decay(len(a), 0.12)
+    return crack * 1.2 + boom
+
+
+def bow():
+    a = t(0.3)
+    twang = np.sin(2 * np.pi * 220 * a * (1 + 0.3 * np.exp(-a * 20))) * decay(len(a), 0.06)
+    swish = bp(noise(0.3), 1500, 5000) * env(len(a), 0.02, 0.2) * 0.5
+    return twang + swish
+
+
 SOUNDS = {
     "wind": wind, "slide": slide, "fire": fire,
     "coin": coin, "pickup": pickup, "jump": jump, "land": land, "crash": crash,
     "howl": howl, "bite": bite, "roar": roar, "dig": dig, "chop": chop,
-    "ignite": ignite, "buy": buy, "click": click, "eat": eat,
+    "ignite": ignite, "buy": buy, "click": click, "eat": eat, "shot": shot, "bow": bow,
 }
 
 if __name__ == "__main__":

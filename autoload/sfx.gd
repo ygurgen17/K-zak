@@ -4,7 +4,7 @@ extends Node
 
 const LOOPS := ["wind", "slide", "fire"]
 const NAMES := ["wind", "slide", "fire", "coin", "pickup", "jump", "land", "crash", "howl",
-	"bite", "roar", "dig", "chop", "ignite", "buy", "click", "eat"]
+	"bite", "roar", "dig", "chop", "ignite", "buy", "click", "eat", "shot", "bow"]
 
 var streams := {}
 var _pool: Array[AudioStreamPlayer] = []

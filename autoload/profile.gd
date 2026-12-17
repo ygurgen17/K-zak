@@ -51,7 +51,7 @@ func _ready() -> void:
 func _defaults() -> void:
 	gold = 0
 	inventory = {ItemDB.FOOD: 2, ItemDB.MEDKIT: 0, ItemDB.LIGHTER: 1, ItemDB.WOOD: 1, ItemDB.MEAT: 0}
-	owned = {"board_wood": true, "jacket_thin": true, "weapon_stick": true, "shovel": true}
+	owned = {"board_wood": true, "jacket_thin": true, "weapon_stick": true, "shovel": true, "helmet_none": true, "gloves_none": true}
 	equipped = Shop.DEFAULTS.duplicate()
 	upgrades = {"energy": 0, "power": 0, "axe": 0, "shovel": 0, "bag": 0}
 	stash = {}
@@ -100,6 +100,7 @@ func _migrate_old() -> void:
 	owned.erase("sled")
 	owned.erase("snowboard")
 	for slot: String in Shop.DEFAULTS:
+		owned[Shop.DEFAULTS[slot]] = true
 		var id: String = equipped.get(slot, "")
 		if not Shop.MODELS.has(id) or not owned.get(id, false):
 			equipped[slot] = Shop.DEFAULTS[slot]
@@ -185,6 +186,14 @@ func riding_ski() -> bool:
 
 func jacket_model() -> Dictionary:
 	return Shop.model(equipped["jacket"])
+
+
+func helmet_model() -> Dictionary:
+	return Shop.model(equipped.get("helmet", "helmet_none"))
+
+
+func gloves_model() -> Dictionary:
+	return Shop.model(equipped.get("gloves", "gloves_none"))
 
 
 func weapon_model() -> Dictionary:

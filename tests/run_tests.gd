@@ -253,7 +253,7 @@ func test_shop_prices() -> void:
 	check(Shop.TOOLS["shovel"]["price"] == 0, "kürek başlangıçta var")
 	for slot: String in Shop.SLOTS:
 		var ids := Shop.models_in(slot)
-		check(ids.size() == 3 and Shop.MODELS[ids[0]]["price"] == 0 or slot == "ride", "%s: 3 model, ilki bedava" % slot)
+		check(ids.size() >= 3 and Shop.MODELS[ids[0]]["price"] == 0, "%s: %d model, ilki bedava" % [slot, ids.size()])
 	check(Shop.models_in("ride").size() == 8, "8 sürüş modeli (snowboard, kızak, kayak)")
 
 

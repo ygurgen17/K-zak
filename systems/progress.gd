@@ -30,7 +30,7 @@ const DAILY_POOL := [
 ]
 
 ## Bölüm yıldız hedefleri: süre (sn), koşuda kazanılan altın
-const STAR_GOALS := [[170.0, 150], [190.0, 200], [200.0, 200]]
+const STAR_GOALS := [[170.0, 150], [190.0, 200], [200.0, 200], [190.0, 220], [210.0, 250], [230.0, 250]]
 
 ## Bu koşuda kazanılan altın (yıldız için)
 var run_gold := 0

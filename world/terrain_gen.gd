@@ -22,6 +22,8 @@ var seed_value: int
 var kickers: Array[Vector4] = []
 ## Hızlı arama: 100 m'lik dilim -> o dilimi etkileyen rampalar
 var _kick_buckets := {}
+## Buz oranı artışı (Buzlu Geçit bölümü).
+var ice_bias := 0.0
 
 var _noise_big := FastNoiseLite.new()
 var _noise_small := FastNoiseLite.new()
@@ -117,7 +119,7 @@ func surface(x: float, z: float) -> int:
 	if z < 60.0 or z > LENGTH - 20.0:
 		return SURF_SNOW
 	var v := _noise_surface.get_noise_2d(x, z)
-	if v > 0.42:
+	if v > 0.42 - ice_bias:
 		return SURF_ICE
 	if v < -0.45:
 		return SURF_POWDER

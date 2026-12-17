@@ -11,6 +11,7 @@ const WATER := "water"
 const TEA := "tea"
 const BANDAGE := "bandage"
 const REPAIR := "repair_kit"
+const TRAP := "trap"
 
 ## energy/health: anında; hunger/thirst: ihtiyaç; warm: sıcaklık; weight: kg
 const ITEMS := {
@@ -22,11 +23,12 @@ const ITEMS := {
 	WATER: {"name": "Su", "short": "Su", "color": Color(0.3, 0.6, 0.95), "energy": 5.0, "health": 0.0, "hunger": 0.0, "thirst": 45.0, "warm": 0.0, "weight": 1.0},
 	TEA: {"name": "Sıcak çay", "short": "Çay", "color": Color(0.7, 0.4, 0.15), "energy": 10.0, "health": 0.0, "hunger": 0.0, "thirst": 30.0, "warm": 35.0, "weight": 1.0},
 	BANDAGE: {"name": "Sargı", "short": "Sargı", "color": Color(0.9, 0.88, 0.82), "energy": 0.0, "health": 10.0, "hunger": 0.0, "thirst": 0.0, "warm": 0.0, "weight": 0.2},
+	TRAP: {"name": "Kapan", "short": "Kapan", "color": Color(0.5, 0.5, 0.55), "energy": 0.0, "health": 0.0, "hunger": 0.0, "thirst": 0.0, "warm": 0.0, "weight": 2.0},
 	REPAIR: {"name": "Tamir kiti", "short": "Tamir", "color": Color(0.45, 0.5, 0.55), "energy": 0.0, "health": 0.0, "hunger": 0.0, "thirst": 0.0, "warm": 0.0, "weight": 2.0},
 }
 
 ## Envanter yuvalarında gösterilen sıra.
-const SLOTS := [FOOD, MEAT, WATER, TEA, MEDKIT, BANDAGE, REPAIR, LIGHTER, WOOD]
+const SLOTS := [FOOD, MEAT, WATER, TEA, MEDKIT, BANDAGE, REPAIR, TRAP, LIGHTER, WOOD]
 
 
 static func weight(id: String) -> float:
