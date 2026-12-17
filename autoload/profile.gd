@@ -14,9 +14,18 @@ var owned := {}
 ## Kuşanılan modeller: yuva -> model id
 var equipped := {}
 var upgrades := {}
+## Kulübe sandığı (tüm kulübelerde ortak).
+var stash := {}
+var stars := {}
+var achievements := {}
+var stats := {}
+var daily := {}
+## Sürüş modeli dayanıklılığı: model id -> 0..100
+var durability := {}
 ## Açılmış en yüksek bölüm (0 tabanlı).
 var unlocked := 0
 var best_jump := 0.0
+var best_distance := 0.0
 var hints_seen := {}
 var hints_on := true
 var sound_on := true
@@ -44,7 +53,13 @@ func _defaults() -> void:
 	inventory = {ItemDB.FOOD: 2, ItemDB.MEDKIT: 0, ItemDB.LIGHTER: 1, ItemDB.WOOD: 1, ItemDB.MEAT: 0}
 	owned = {"board_wood": true, "jacket_thin": true, "weapon_stick": true, "shovel": true}
 	equipped = Shop.DEFAULTS.duplicate()
-	upgrades = {"energy": 0, "power": 0, "axe": 0, "shovel": 0}
+	upgrades = {"energy": 0, "power": 0, "axe": 0, "shovel": 0, "bag": 0}
+	stash = {}
+	durability = {}
+	stars = {}
+	achievements = {}
+	stats = {}
+	daily = {}
 	unlocked = 0
 	best_jump = 0.0
 	hints_seen = {}
@@ -62,8 +77,15 @@ func _load() -> void:
 	_merge(owned, cfg.get_value("p", "owned", {}))
 	_merge(equipped, cfg.get_value("p", "equipped", {}))
 	_merge(upgrades, cfg.get_value("p", "upgrades", {}))
+	_merge(stash, cfg.get_value("p", "stash", {}))
+	_merge(stars, cfg.get_value("p", "stars", {}))
+	_merge(achievements, cfg.get_value("p", "achievements", {}))
+	_merge(stats, cfg.get_value("p", "stats", {}))
+	daily = cfg.get_value("p", "daily", {})
+	_merge(durability, cfg.get_value("p", "durability", {}))
 	unlocked = cfg.get_value("p", "unlocked", unlocked)
 	best_jump = cfg.get_value("p", "best_jump", best_jump)
+	best_distance = cfg.get_value("p", "best_distance", best_distance)
 	_merge(hints_seen, cfg.get_value("p", "hints_seen", {}))
 	hints_on = cfg.get_value("p", "hints_on", hints_on)
 	sound_on = cfg.get_value("p", "sound_on", sound_on)
@@ -100,8 +122,15 @@ func save_now() -> void:
 	cfg.set_value("p", "owned", owned)
 	cfg.set_value("p", "equipped", equipped)
 	cfg.set_value("p", "upgrades", upgrades)
+	cfg.set_value("p", "stash", stash)
+	cfg.set_value("p", "stars", stars)
+	cfg.set_value("p", "achievements", achievements)
+	cfg.set_value("p", "stats", stats)
+	cfg.set_value("p", "daily", daily)
+	cfg.set_value("p", "durability", durability)
 	cfg.set_value("p", "unlocked", unlocked)
 	cfg.set_value("p", "best_jump", best_jump)
+	cfg.set_value("p", "best_distance", best_distance)
 	cfg.set_value("p", "hints_seen", hints_seen)
 	cfg.set_value("p", "hints_on", hints_on)
 	cfg.set_value("p", "sound_on", sound_on)
@@ -131,12 +160,27 @@ func _notification(what: int) -> void:
 
 # ---------------------------------------------------------------- Kuşanılan
 
+## Kuşanılan sürüş modelinin dayanıklılığı (0..100).
+func ride_durability() -> float:
+	return durability.get(equipped["ride"], 100.0)
+
+
+func wear_ride(amount: float) -> void:
+	var id: String = equipped["ride"]
+	durability[id] = maxf(0.0, durability.get(id, 100.0) - amount)
+	mark_changed()
+
+
 func ride_model() -> Dictionary:
 	return Shop.model(equipped["ride"])
 
 
 func riding_sled() -> bool:
 	return Shop.is_sled(equipped["ride"])
+
+
+func riding_ski() -> bool:
+	return Shop.is_ski(equipped["ride"])
 
 
 func jacket_model() -> Dictionary:
@@ -168,7 +212,27 @@ func _pay(price: int) -> bool:
 
 # ---------------------------------------------------------------- Market
 
+## Çanta kapasitesi (kg) ve dolu ağırlık.
+func bag_capacity() -> float:
+	return 20.0 + 10.0 * upgrade_level("bag")
+
+
+func bag_weight() -> float:
+	var w := 0.0
+	for id: String in inventory:
+		if ItemDB.ITEMS.has(id):
+			w += ItemDB.weight(id) * inventory[id]
+	return w
+
+
+func can_carry(id: String, amount := 1) -> bool:
+	return bag_weight() + ItemDB.weight(id) * amount <= bag_capacity() + 0.001
+
+
 func buy_item(id: String) -> bool:
+	if not can_carry(id):
+		EventBus.message.emit("Çanta dolu: sandığa bırak ya da çantayı büyüt")
+		return false
 	if not _pay(Shop.item_price(id)):
 		return false
 	inventory[id] = inventory.get(id, 0) + 1
@@ -233,6 +297,14 @@ func unlock_level(index: int) -> void:
 func record_jump(height: float) -> bool:
 	if height > best_jump:
 		best_jump = height
+		mark_changed()
+		return true
+	return false
+
+
+func record_distance(d: float) -> bool:
+	if d > best_distance:
+		best_distance = d
 		mark_changed()
 		return true
 	return false

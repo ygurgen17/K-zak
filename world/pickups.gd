@@ -10,6 +10,12 @@ const VIEW := 220.0
 var spacing := Vector2(32.0, 55.0)
 ## Kontrol noktasından devam edilirse bunun gerisindeki eşyalar üretilmez.
 var min_z := -INF
+## true: eşyalar oyuncunun önünde üretilir, gerisinde silinir (sonsuz mod).
+var lazy := false
+var _pending: Array = []        # [id, x, z]
+var _pending_coins: Array = []  # [x, z]
+var _pi := 0
+var _pci := 0
 var terrain: TerrainGen
 var world: World
 var player: Player
@@ -22,6 +28,7 @@ var _coin_mesh: CylinderMesh
 var _coin_mat: StandardMaterial3D
 const COIN_RADIUS := 1.8
 var _t := 0.0
+var _full_warn := -10.0
 
 
 func setup(p_terrain: TerrainGen, p_world: World, p_player: Player) -> void:
@@ -61,12 +68,12 @@ func _spawn_all() -> void:
 		elif roll < 0.55:
 			id = ItemDB.WOOD
 		var x := terrain.center_x(z) + rng.randf_range(-30.0, 30.0)
-		x = _free_spot(x, z)
 		if z > min_z:
-			_spawn(id, x, z)
+			_pending.append([id, x, z])
 		n += 1
 		z += rng.randf_range(spacing.x, spacing.y)
 	_spawn_coins(rng)
+	_materialize(INF if not lazy else 300.0)
 
 
 ## Altın sıraları: 4–6 altın, pistte hafif kavisli çizgiler.
@@ -90,10 +97,23 @@ func _spawn_coins(rng: RandomNumberGenerator) -> void:
 		for k in rng.randi_range(4, 6):
 			var cz := z + k * 3.2
 			var cx := x0 + drift * k * 3.2
-			if cz < min_z or terrain.near_kicker(cx, cz) or _blocked(cx, cz, 1.5):
+			if cz < min_z or terrain.near_kicker(cx, cz):
 				continue
-			_spawn_coin(cx, cz)
+			_pending_coins.append([cx, cz])
 		z += rng.randf_range(24.0, 42.0)
+
+
+## Önündeki eşyaları üret (tembel modda yalnızca yakındakiler).
+func _materialize(up_to_z: float) -> void:
+	while _pi < _pending.size() and float(_pending[_pi][2]) < up_to_z:
+		var e: Array = _pending[_pi]
+		_spawn(e[0], _free_spot(e[1], e[2]), e[2])
+		_pi += 1
+	while _pci < _pending_coins.size() and float(_pending_coins[_pci][1]) < up_to_z:
+		var c: Array = _pending_coins[_pci]
+		if not _blocked(c[0], c[1], 1.5):
+			_spawn_coin(c[0], c[1])
+		_pci += 1
 
 
 func _blocked(x: float, z: float, margin: float) -> bool:
@@ -215,15 +235,26 @@ func _physics_process(delta: float) -> void:
 	if player == null:
 		return
 	var p := player.physics.pos
+	if lazy:
+		_materialize(p.z + 260.0)
 	for i in range(_items.size() - 1, -1, -1):
 		var it: Dictionary = _items[i]
 		var node: Node3D = it["node"]
+		if lazy and node.position.z < p.z - 80.0:
+			node.queue_free()
+			_items.remove_at(i)
+			continue
 		if absf(node.position.z - p.z) > VIEW:
 			continue
 		node.rotation.y = _t * 2.0
 		node.position.y = it["base_y"] + sin(_t * 3.0 + i) * 0.15
 		var d := Vector2(node.position.x - p.x, node.position.z - p.z).length()
 		if d < PICK_RADIUS and absf(node.position.y - p.y) < 3.0:
+			if not Profile.can_carry(it["id"]):
+				if _t - _full_warn > 3.0:
+					_full_warn = _t
+					EventBus.message.emit("Çanta dolu!")
+				continue
 			player.inventory.add(it["id"])
 			EventBus.item_picked.emit(it["id"], 1)
 			node.queue_free()
@@ -232,6 +263,10 @@ func _physics_process(delta: float) -> void:
 	for i in range(_coins.size() - 1, -1, -1):
 		var c: Dictionary = _coins[i]
 		var cn: Node3D = c["node"]
+		if lazy and cn.position.z < p.z - 60.0:
+			cn.queue_free()
+			_coins.remove_at(i)
+			continue
 		if absf(cn.position.z - p.z) > 160.0:
 			continue
 		cn.rotation.y = _t * 3.0 + i

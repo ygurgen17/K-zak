@@ -52,6 +52,7 @@ func _physics_process(delta: float) -> void:
 		img.save_png("%s/shot_%02d.png" % [shots_dir, int(_t)])
 	if _t >= seconds or main.state == main.State.ENDED:
 		print("SONUÇ: durum=%s z=%.0f can=%.1f sıcaklık=%.0f altın=%d düşüş=%d en uzun hava=%.2fs numaralar=%s süre=%.1fs" % [["yükleniyor", "menü", "oynanıyor", "bitti"][main.state], p.physics.pos.z, p.health.current, p.temperature.current, Profile.gold, _crashes, _air_max, _tricks, main.run_time])
+		print("DÜĞÜM: dünya=%d hayvan=%d eşya=%d altın=%d" % [main.world.get_child_count(), main.wildlife.animals.size(), main.pickups.remaining(), main.pickups.coins_remaining()])
 		get_tree().quit()
 
 

@@ -15,6 +15,26 @@ func _wait(s: float) -> void:
 
 func _run() -> void:
 	await _wait(0.5)
+	if "--shotcabin" in OS.get_cmdline_user_args():
+		var pl: Player = main.player
+		var cab: Cabin = main.world.cabins[0]
+		pl.place_at(cab.spawn_point())
+		await _wait(0.3)
+		pl.toggle_mount()
+		main.enter_cabin()
+		main.hud.cabin_ui._select("elder")
+		await _wait(1.0)
+		await _snap("inside")
+		main.exit_cabin()
+		Profile.gold = 2000
+		Profile.buy("ski_basic")
+		pl.toggle_mount()
+		pl.place_at(Vector3(main.terrain.center_x(700.0), 0, 700.0))
+		pl.physics.vel = Vector3(0, 0, 12)
+		await _wait(2.0)
+		await _snap("ski")
+		get_tree().quit()
+		return
 	if main.state == main.State.MENU:
 		await _snap("menu")
 		main.hud._start(GameSession.level_index)

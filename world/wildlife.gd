@@ -12,6 +12,10 @@ var pickups: Pickups
 var world: World
 var active := true
 var animals: Array[Animal] = []
+## true: hayvanlar oyuncunun önünde üretilir (sonsuz mod).
+var lazy := false
+var _specs: Array = []  # [z, kind, pos, ambush]
+var _si := 0
 ## Son sert inişten sonra kısa süre gürültü büyür (geyikler kaçar).
 var _landing_noise := 0.0
 
@@ -32,13 +36,13 @@ func setup(p_terrain: TerrainGen, p_world: World, p_player: Player, p_pickups: P
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
 		var cx := terrain.center_x(z) + side * rng.randf_range(18.0, 40.0)
 		for i in rng.randi_range(2, 3):
-			spawn(Animal.Kind.WOLF, Vector3(cx + rng.randf_range(-4, 4), 0, z + rng.randf_range(-5, 5)))
+			_queue(Animal.Kind.WOLF, Vector3(cx + rng.randf_range(-4, 4), 0, z + rng.randf_range(-5, 5)), false)
 		z += level["wolf_spacing"] * rng.randf_range(0.8, 1.2)
 
 	z = 450.0 if level["bear_spacing"] < 5000.0 else INF
 	while z < TerrainGen.LENGTH - 100.0:
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
-		spawn(Animal.Kind.BEAR, Vector3(terrain.center_x(z) + side * rng.randf_range(15.0, 35.0), 0, z))
+		_queue(Animal.Kind.BEAR, Vector3(terrain.center_x(z) + side * rng.randf_range(15.0, 35.0), 0, z), false)
 		z += level["bear_spacing"] * rng.randf_range(0.8, 1.2)
 
 	z = 140.0
@@ -46,11 +50,25 @@ func setup(p_terrain: TerrainGen, p_world: World, p_player: Player, p_pickups: P
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
 		var cx := terrain.center_x(z) + side * rng.randf_range(10.0, 30.0)
 		for i in rng.randi_range(3, 5):
-			spawn(Animal.Kind.DEER, Vector3(cx + rng.randf_range(-6, 6), 0, z + rng.randf_range(-6, 6)))
+			_queue(Animal.Kind.DEER, Vector3(cx + rng.randf_range(-6, 6), 0, z + rng.randf_range(-6, 6)), false)
 		z += level["deer_spacing"] * rng.randf_range(0.8, 1.2)
 
 	if level.get("ambush", false):
 		_place_ambushes(rng)
+	_specs.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	_materialize(INF if not lazy else 250.0)
+
+
+func _queue(kind: Animal.Kind, at: Vector3, is_ambush: bool) -> void:
+	_specs.append([at.z, kind, at, is_ambush])
+
+
+func _materialize(up_to_z: float) -> void:
+	while _si < _specs.size() and float(_specs[_si][0]) < up_to_z:
+		var sp: Array = _specs[_si]
+		var a := spawn(sp[1], sp[2])
+		a.ambush = sp[3]
+		_si += 1
 
 
 ## Pusu: pistin yakınındaki ağaçların arkasına saklanmış kurtlar.
@@ -60,8 +78,7 @@ func _place_ambushes(rng: RandomNumberGenerator) -> void:
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
 		var x := terrain.center_x(z) + side * rng.randf_range(9.0, 16.0)
 		for i in rng.randi_range(2, 3):
-			var a := spawn(Animal.Kind.WOLF, Vector3(x + rng.randf_range(-2, 2), 0, z + rng.randf_range(-3, 3)))
-			a.ambush = true
+			_queue(Animal.Kind.WOLF, Vector3(x + rng.randf_range(-2, 2), 0, z + rng.randf_range(-3, 3)), true)
 		z += rng.randf_range(130.0, 200.0)
 
 
@@ -114,10 +131,16 @@ func _physics_process(delta: float) -> void:
 		return
 	_landing_noise = move_toward(_landing_noise, 0.0, delta)
 	var pz := player.physics.pos.z
+	if lazy:
+		_materialize(pz + 250.0)
 	var noise := noise_radius()
 	for i in range(animals.size() - 1, -1, -1):
 		var a := animals[i]
 		if not is_instance_valid(a):
+			animals.remove_at(i)
+			continue
+		if lazy and a.position.z < pz - 200.0:
+			a.queue_free()
 			animals.remove_at(i)
 			continue
 		var near := absf(a.position.z - pz) < ACTIVE_RANGE

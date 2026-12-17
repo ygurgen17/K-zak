@@ -6,6 +6,8 @@ extends CanvasLayer
 signal restart_requested
 signal level_requested(index: int)
 signal start_requested(index: int)
+signal enter_cabin_requested
+signal endless_requested
 
 var touch: TouchControls
 
@@ -35,6 +37,10 @@ var _end_body: Label
 var _trick_tween: Tween
 var _level_label: Label
 var _gold_label: Label
+var _needs_label: Label
+var _bag_label: Label
+var _melt_btn: Button
+var _tea_btn: Button
 var _work_bar: Control
 var _work_progress: ProgressBar
 var _work_label: Label
@@ -57,6 +63,10 @@ var _pause_levels: Array[Button] = []
 var _market_paused_game := false
 var _from_menu := false
 var yeti: Yeti
+var cabin_ui: CabinUI
+var info_panel: InfoPanel
+## Kulübe içindeyken oyun arayüzü gizli.
+var inside := false
 var day_night: DayNight
 var avalanche: Avalanche
 
@@ -134,6 +144,8 @@ func _process(_delta: float) -> void:
 	_speed_label.text = "%d" % int(round(p.speed() * 3.6))
 	var altitude := p.pos.y - _terrain.base_y(TerrainGen.LENGTH) + 60.0
 	var remaining := maxf(0.0, TerrainGen.LENGTH - p.pos.z)
+	if GameSession.endless:
+		remaining = -p.pos.z
 	var t := int(_time)
 	if _player.mounted:
 		_mount_btn.visible = _player.can_dismount()
@@ -144,6 +156,12 @@ func _process(_delta: float) -> void:
 		_mount_btn.disabled = not _player.can_mount()
 		_mount_btn.text = "BİN" if _player.can_mount() else "Tahtaya yürü"
 	_cabin_btn.visible = not _player.mounted and _player.rest_state() == "cabin"
+	var heat := not _player.mounted and _player.near_heat()
+	_melt_btn.visible = heat and Profile.owned.get("canteen", false)
+	_tea_btn.visible = heat and Profile.owned.get("thermos", false)
+	var nd := _player.needs
+	_needs_label.text = "AÇLIK %d  ·  SU %d  ·  UYKU %d%s" % [int(nd.hunger), int(nd.thirst), int(nd.sleep), ("\n" + NeedsComponent.injury_name(nd.injury)) if nd.injury != "" else ""]
+	_needs_label.add_theme_color_override("font_color", Color(1, 0.5, 0.4) if (nd.hunger < 25 or nd.thirst < 25 or nd.sleep < 25 or nd.injury != "") else Color(0.85, 0.9, 1.0))
 	if avalanche and avalanche.active:
 		_yeti_label.visible = true
 		_yeti_label.text = "ÇIĞ  %d m" % int(maxf(avalanche.distance, 0.0))
@@ -159,7 +177,7 @@ func _process(_delta: float) -> void:
 		if _player.action != "":
 			_work_progress.visible = true
 			_work_progress.value = _player.action_ratio() * 100.0
-			_rest_label.text = "Kar kazılıyor…" if _player.action == "dig" else "Odun kesiliyor…"
+			_rest_label.text = {"dig": "Kar kazılıyor…", "chop": "Odun kesiliyor…", "melt": "Kar eritiliyor…", "tea": "Çay demleniyor…"}.get(_player.action, "")
 		else:
 			_work_progress.visible = false
 			match _player.rest_state():
@@ -172,7 +190,10 @@ func _process(_delta: float) -> void:
 				_:
 					_rest_label.text = "Açıkta: az dinlenme   ·   Kar kaz"
 	var clock := ("Saat " + day_night.clock_text() + "   ·   ") if day_night else ""
-	_info_label.text = "%sRakım %d m   ·   Kalan %.2f km   ·   %02d:%02d" % [clock, int(altitude), remaining / 1000.0, t / 60, t % 60]
+	if GameSession.endless:
+		_info_label.text = "%sMesafe %d m   ·   Rekor %d m   ·   %02d:%02d" % [clock, int(p.pos.z), int(Profile.best_distance), t / 60, t % 60]
+	else:
+		_info_label.text = "%sRakım %d m   ·   Kalan %.2f km   ·   %02d:%02d" % [clock, int(altitude), remaining / 1000.0, t / 60, t % 60]
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -190,7 +211,7 @@ func _notification(what: int) -> void:
 func _toggle_pause() -> void:
 	if _end_panel.visible or _player == null:
 		return
-	if _menu.visible:
+	if _menu.visible or (inside and not market.visible):
 		return
 	if market.visible or _settings_panel.visible:
 		market.visible = false
@@ -237,7 +258,7 @@ func _on_market_closed() -> void:
 	if _market_paused_game:
 		_market_paused_game = false
 		get_tree().paused = false
-		touch.visible = true
+		touch.visible = not inside
 		return
 	_pause_panel.visible = get_tree().paused
 
@@ -275,12 +296,21 @@ func show_menu() -> void:
 	for i in GameSession.LEVELS.size():
 		var b := Button.new()
 		var locked := i > Profile.unlocked
-		b.text = ("Bölüm %d" % (i + 1)) + ("\n(kilitli)" if locked else "")
+		b.text = ("Bölüm %d" % (i + 1)) + ("\n(kilitli)" if locked else "\n" + Progress.star_text(Profile.stars.get(str(i), 0)))
 		b.custom_minimum_size = Vector2(170, 70)
 		b.add_theme_font_size_override("font_size", 20)
 		b.disabled = locked
 		b.pressed.connect(func() -> void: _start(i))
 		_menu_levels.add_child(b)
+	var eb := Button.new()
+	eb.text = "Sonsuz\n" + ("(kilitli)" if Profile.unlocked < 1 else "Rekor %d m" % int(Profile.best_distance))
+	eb.custom_minimum_size = Vector2(170, 70)
+	eb.add_theme_font_size_override("font_size", 20)
+	eb.disabled = Profile.unlocked < 1
+	eb.pressed.connect(func() -> void:
+		_menu.visible = false
+		endless_requested.emit())
+	_menu_levels.add_child(eb)
 	_game_root.visible = false
 	_menu.visible = true
 
@@ -310,9 +340,10 @@ func _refresh_slots() -> void:
 	for id: String in _slots:
 		var b: Button = _slots[id]
 		var n := _player.inventory.count(id)
-		var verb := "Ateş yak" if (id == ItemDB.LIGHTER or id == ItemDB.WOOD) else ("Kullan" if id == ItemDB.MEDKIT else "Ye")
-		b.text = "%s  x%d\n%s" % [ItemDB.ITEMS[id]["short"], n, verb]
-		b.modulate.a = 1.0 if n > 0 else 0.5
+		b.text = "%s\nx%d" % [ItemDB.ITEMS[id]["short"], n]
+		b.modulate.a = 1.0 if n > 0 else 0.45
+	_bag_label.text = "Çanta %.1f / %d kg" % [Profile.bag_weight(), int(Profile.bag_capacity())]
+	_bag_label.add_theme_color_override("font_color", Color(1, 0.5, 0.4) if Profile.bag_weight() > Profile.bag_capacity() * 0.8 else Color(1, 1, 1))
 
 
 func _show_toast(text: String) -> void:
@@ -399,16 +430,21 @@ func _build() -> void:
 	_gold_label = _label("ALTIN  0", 18)
 	_gold_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
 	hp_v.add_child(_gold_label)
+	_needs_label = _label("", 16)
+	hp_v.add_child(_needs_label)
 
 	# Envanter: dokununca kullan
 	var slots := HBoxContainer.new()
-	slots.position = Vector2(20, 222)
+	slots.position = Vector2(20, 266)
 	slots.add_theme_constant_override("separation", 8)
 	_game_root.add_child(slots)
-	for id: String in [ItemDB.FOOD, ItemDB.MEDKIT, ItemDB.MEAT, ItemDB.LIGHTER, ItemDB.WOOD]:
+	_bag_label = _label("", 15)
+	_bag_label.position = Vector2(22, 326)
+	_game_root.add_child(_bag_label)
+	for id: String in ItemDB.SLOTS:
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(92, 58)
-		b.add_theme_font_size_override("font_size", 17)
+		b.custom_minimum_size = Vector2(68, 56)
+		b.add_theme_font_size_override("font_size", 15)
 		var col := ItemDB.color(id)
 		b.add_theme_stylebox_override("normal", _box(Color(col.r * 0.45, col.g * 0.45, col.b * 0.45, 0.8), 10, 6))
 		b.add_theme_stylebox_override("pressed", _box(Color(col.r * 0.7, col.g * 0.7, col.b * 0.7, 0.9), 10, 6))
@@ -439,8 +475,8 @@ func _build() -> void:
 	_work_bar.anchor_right = 0.5
 	_work_bar.anchor_top = 1.0
 	_work_bar.anchor_bottom = 1.0
-	_work_bar.offset_left = -320
-	_work_bar.offset_right = 420
+	_work_bar.offset_left = -300
+	_work_bar.offset_right = 470
 	_work_bar.offset_top = -170
 	_work_bar.offset_bottom = -20
 	_work_bar.add_theme_constant_override("separation", 8)
@@ -462,27 +498,33 @@ func _build() -> void:
 	_work_bar.add_child(acts)
 	for entry: Array in [["KAZ", Color(0.3, 0.55, 0.8), func() -> void: _player.start_dig()],
 			["ODUN KES", Color(0.55, 0.36, 0.2), func() -> void: _player.start_chop()],
-			["ATEŞ YAK", Color(0.9, 0.4, 0.1), func() -> void: _player.try_light_fire()]]:
+			["ATEŞ YAK", Color(0.9, 0.4, 0.1), func() -> void: _player.try_light_fire()],
+			["KAR ERİT", Color(0.3, 0.6, 0.95), func() -> void: _player.melt_snow()],
+			["ÇAY", Color(0.7, 0.4, 0.15), func() -> void: _player.brew_tea()]]:
 		var ab := Button.new()
 		ab.text = entry[0]
-		ab.custom_minimum_size = Vector2(200, 76)
+		ab.custom_minimum_size = Vector2(130, 70)
 		ab.focus_mode = Control.FOCUS_NONE
-		ab.add_theme_font_size_override("font_size", 24)
+		ab.add_theme_font_size_override("font_size", 19)
 		var c: Color = entry[1]
 		ab.add_theme_stylebox_override("normal", _box(Color(c.r, c.g, c.b, 0.8), 14, 8))
 		ab.add_theme_stylebox_override("hover", _box(Color(c.r, c.g, c.b, 0.9), 14, 8))
 		ab.add_theme_stylebox_override("pressed", _box(Color(c.r * 1.2, c.g * 1.2, c.b * 1.2, 1.0), 14, 8))
 		ab.pressed.connect(entry[2])
 		acts.add_child(ab)
+		if entry[0] == "KAR ERİT":
+			_melt_btn = ab
+		elif entry[0] == "ÇAY":
+			_tea_btn = ab
 	_cabin_btn = Button.new()
-	_cabin_btn.text = "MARKET"
+	_cabin_btn.text = "GİR"
 	_cabin_btn.custom_minimum_size = Vector2(170, 76)
 	_cabin_btn.focus_mode = Control.FOCUS_NONE
 	_cabin_btn.add_theme_font_size_override("font_size", 24)
 	_cabin_btn.add_theme_stylebox_override("normal", _box(Color(0.75, 0.6, 0.1, 0.85), 14, 8))
 	_cabin_btn.add_theme_stylebox_override("hover", _box(Color(0.8, 0.65, 0.12, 0.9), 14, 8))
 	_cabin_btn.add_theme_stylebox_override("pressed", _box(Color(0.95, 0.8, 0.2, 1.0), 14, 8))
-	_cabin_btn.pressed.connect(open_market)
+	_cabin_btn.pressed.connect(func() -> void: enter_cabin_requested.emit())
 	_cabin_btn.visible = false
 	acts.add_child(_cabin_btn)
 
@@ -584,6 +626,14 @@ func _build() -> void:
 
 	_build_menu()
 
+	info_panel = InfoPanel.new()
+	add_child(info_panel)
+	info_panel.closed.connect(func() -> void: _menu.visible = true)
+
+	cabin_ui = CabinUI.new()
+	add_child(cabin_ui)
+	cabin_ui.market_requested.connect(open_market)
+
 	market = Market.new()
 	add_child(market)
 	market.closed.connect(_on_market_closed)
@@ -644,6 +694,37 @@ func _toggle_hints() -> void:
 	_update_sound_btn()
 
 
+func _open_daily() -> void:
+	Sfx.play("click", -6.0)
+	_menu.visible = false
+	info_panel.open("Günlük görevler", func(p: InfoPanel) -> void:
+		var tasks: Array = Profile.daily.get("tasks", [])
+		for i in tasks.size():
+			var t: Dictionary = tasks[i]
+			var done: bool = t["progress"] >= t["need"]
+			var sub := "İlerleme: %d / %d   ·   Ödül: %d altın" % [int(minf(t["progress"], t["need"])), int(t["need"]), t["reward"]]
+			var btn := "Alındı" if t["claimed"] else ("Ödülü al" if done else "Devam ediyor")
+			var idx := i
+			p.row(t["text"], sub, btn, done and not t["claimed"], func() -> void: Progress.claim_daily(idx))
+		p.row("Yeni görevler yarın", "Her gün 3 yeni görev gelir."))
+
+
+func _open_achievements() -> void:
+	Sfx.play("click", -6.0)
+	_menu.visible = false
+	info_panel.open("Başarımlar", func(p: InfoPanel) -> void:
+		var got := 0
+		for id: String in Progress.ACHIEVEMENTS:
+			if Profile.achievements.get(id, false):
+				got += 1
+		p.row("%d / %d başarım" % [got, Progress.ACHIEVEMENTS.size()], "Kurt avlanan: %d   ·   Yakılan ateş: %d   ·   Rekor zıplama: %.1f m" % [
+			Profile.stats.get("wolves", 0), Profile.stats.get("fires", 0), Profile.best_jump])
+		for id: String in Progress.ACHIEVEMENTS:
+			var a: Dictionary = Progress.ACHIEVEMENTS[id]
+			var ok: bool = Profile.achievements.get(id, false)
+			p.row(("✓ " if ok else "") + a["name"], "%s   ·   %d altın" % [a["desc"], a["gold"]]))
+
+
 func _build_menu() -> void:
 	_menu = Control.new()
 	_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -683,6 +764,16 @@ func _build_menu() -> void:
 	var sb := _make_button("Ayarlar", _open_settings)
 	sb.custom_minimum_size = Vector2(260, 58)
 	row.add_child(sb)
+	var row2 := HBoxContainer.new()
+	row2.alignment = BoxContainer.ALIGNMENT_CENTER
+	row2.add_theme_constant_override("separation", 12)
+	v.add_child(row2)
+	var db := _make_button("Günlük görevler", _open_daily)
+	db.custom_minimum_size = Vector2(260, 58)
+	row2.add_child(db)
+	var ab := _make_button("Başarımlar", _open_achievements)
+	ab.custom_minimum_size = Vector2(260, 58)
+	row2.add_child(ab)
 
 
 func _toggle_sound() -> void:

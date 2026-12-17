@@ -7,6 +7,14 @@ signal changed
 var counts := {ItemDB.FOOD: 1, ItemDB.MEDKIT: 0, ItemDB.LIGHTER: 0, ItemDB.WOOD: 0, ItemDB.MEAT: 0}
 
 
+func total_weight() -> float:
+	var w := 0.0
+	for id: String in counts:
+		if ItemDB.ITEMS.has(id):
+			w += ItemDB.weight(id) * counts[id]
+	return w
+
+
 func add(id: String, amount := 1) -> void:
 	counts[id] = counts.get(id, 0) + amount
 	changed.emit()

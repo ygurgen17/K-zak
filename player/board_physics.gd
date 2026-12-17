@@ -30,6 +30,9 @@ var flip_input := 0.0
 var air_flip := 0.0
 var flip_rate := 4.5          ## Takla dönüş hızı (rad/s)
 var flip_limit := 0.9         ## İnişte gövde bu açıdan fazla eğikse düşülür
+## Havada tahtayı tutma (grab)
+var grabbing := false
+var grab_time := 0.0
 var ground_normal := Vector3.UP
 ## Yanal kayma hızı (kar püskürtme efekti için).
 var lateral_speed := 0.0
@@ -175,6 +178,8 @@ func _step_air(dt: float, steer: float, terrain: TerrainGen, events: Array[Dicti
 	heading += spin
 	air_spin += spin
 	air_flip += flip_input * flip_rate * dt
+	if grabbing:
+		grab_time += dt
 	pos += vel * dt
 	var h := terrain.height(pos.x, pos.z)
 	air_max_height = maxf(air_max_height, pos.y - h)
@@ -208,7 +213,7 @@ func _land(h: float, terrain: TerrainGen, events: Array[Dictionary]) -> void:
 
 	var halves := int(round(absf(air_spin) / PI))
 	var flips := int(round(absf(air_flip) / TAU))
-	events.append({"type": "air", "height": air_max_height, "speed": launch_speed, "halves": halves, "flips": flips, "flip_dir": signf(air_flip), "time": air_time})
+	events.append({"type": "air", "height": air_max_height, "speed": launch_speed, "halves": halves, "flips": flips, "flip_dir": signf(air_flip), "time": air_time, "grab": grab_time >= 0.35})
 	air_flip = 0.0
 	if flips >= 1:
 		events.append({"type": "trick", "name": ("Öne takla" if signf(events[-1]["flip_dir"]) > 0 else "Geriye takla") + (" x%d" % flips if flips > 1 else "")})
@@ -276,6 +281,7 @@ func _take_off() -> void:
 	air_spin = 0.0
 	air_max_height = 0.0
 	air_flip = 0.0
+	grab_time = 0.0
 	launch_speed = vel.length()
 
 

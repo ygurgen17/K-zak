@@ -55,7 +55,29 @@ const LEVELS := [
 	},
 ]
 
+const ENDLESS := {
+	"name": "Sonsuz Mod",
+	"seed": 9001,
+	"length": 30000.0,
+	"endless": true,
+	"forest_bias": 0.1,
+	"pickup_spacing": Vector2(30.0, 50.0),
+	"wolf_spacing": 260.0,
+	"bear_spacing": 520.0,
+	"deer_spacing": 300.0,
+	"cold": 1.1,
+	"start_hour": 12.0,
+	"storm_interval": 120.0,
+	"avalanches": [1200.0, 3000.0, 5200.0, 7800.0, 11000.0, 15000.0],
+	"dusk": false,
+	"night": false,
+	"yeti": false,
+	"ambush": false,
+}
+
 var level_index := 0
+## Sonsuz mod seçili mi?
+var endless := false
 ## Bir sonraki bölüme / yeniden doğuşa taşınan durum (can, enerji, sıcaklık).
 var carry := {}
 ## Ulaşılan son kulübe (-1: yok). respawn true ise oradan başlanır.
@@ -64,6 +86,8 @@ var respawn := false
 var checkpoint_time := 0.0
 ## İlk açılışta ana menü gösterilir.
 var show_menu := true
+## Yaşlı dağcının etkin görevi (bölümler arası korunur).
+var quest := {}
 
 
 func _ready() -> void:
@@ -72,16 +96,18 @@ func _ready() -> void:
 		if a.begins_with("--level="):
 			level_index = clampi(int(a.split("=")[1]) - 1, 0, LEVELS.size() - 1)
 	var args := OS.get_cmdline_user_args()
+	if "--endless" in args:
+		endless = true
 	if "--autoplay" in args or "--scenario" in args or "--nomenu" in args or "--yetitest" in args:
 		show_menu = false
 
 
 func level() -> Dictionary:
-	return LEVELS[level_index]
+	return ENDLESS if endless else LEVELS[level_index]
 
 
 func has_next() -> bool:
-	return level_index < LEVELS.size() - 1
+	return not endless and level_index < LEVELS.size() - 1
 
 
 func reset_run() -> void:

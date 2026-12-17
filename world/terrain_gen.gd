@@ -5,7 +5,8 @@ extends RefCounted
 ## görünen zemin ile fiziksel zemin her zaman birebir aynıdır.
 ## Oyuncu +Z yönünde (zirveden etekte doğru) iner.
 
-const LENGTH := 2400.0      ## Zirveden bitiş çizgisine mesafe (m)
+## Zirveden bitiş çizgisine mesafe (m). Sonsuz modda çok uzun olur.
+static var LENGTH := 2400.0
 const RUNOUT := 220.0       ## Bitişten sonraki yavaşlama düzlüğü (m)
 const HALF_WIDTH := 150.0   ## Pist merkezinden vadi duvarlarına (m)
 const START_Z := -40.0      ## Üretimin başladığı nokta (başlangıcın arkası)
@@ -19,6 +20,8 @@ const BIG_DIP_DEPTH := 3.5
 var seed_value: int
 ## Her rampa: x, z (dudak), yükseklik, yarı genişlik
 var kickers: Array[Vector4] = []
+## Hızlı arama: 100 m'lik dilim -> o dilimi etkileyen rampalar
+var _kick_buckets := {}
 
 var _noise_big := FastNoiseLite.new()
 var _noise_small := FastNoiseLite.new()
@@ -62,6 +65,11 @@ func _place_kickers() -> void:
 		var big := kickers.size() % 3 == 2
 		kickers.append(Vector4(x, z, rng.randf_range(4.2, 5.0) if big else rng.randf_range(2.2, 3.4), 7.0 if big else 6.0))
 		z += rng.randf_range(150.0, 230.0)
+	for k in kickers:
+		for b in range(int(floor((k.y - 70.0) / 100.0)), int(floor((k.y + 70.0) / 100.0)) + 1):
+			if not _kick_buckets.has(b):
+				_kick_buckets[b] = []
+			_kick_buckets[b].append(k)
 
 
 ## Pist orta hattı; dağ düz bir yokuş değil, kıvrılarak iner.
@@ -121,9 +129,13 @@ func forest(x: float, z: float) -> float:
 	return clampf(_noise_forest.get_noise_2d(x, z) * 0.5 + 0.5, 0.0, 1.0)
 
 
+func _bucket(z: float) -> Array:
+	return _kick_buckets.get(int(floor(z / 100.0)), [])
+
+
 ## Rampa ve iniş bölgesinde engel olmamalı.
 func near_kicker(x: float, z: float) -> bool:
-	for k in kickers:
+	for k: Vector4 in _bucket(z):
 		if absf(x - k.x) < k.w + 6.0 and z > k.y - KICKER_RAMP - 25.0 and z < k.y + 45.0:
 			return true
 	return false
@@ -131,7 +143,7 @@ func near_kicker(x: float, z: float) -> bool:
 
 func _kicker_height(x: float, z: float) -> float:
 	var total := 0.0
-	for k in kickers:
+	for k: Vector4 in _bucket(z):
 		var u := z - k.y
 		var big := k.w >= 7.0
 		if u < -KICKER_RAMP or u > (KICKER_DROP + BIG_DIP_LEN if big else KICKER_DROP):

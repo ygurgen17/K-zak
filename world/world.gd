@@ -16,8 +16,13 @@ var chunk_count := 0
 var forest_bias := 0.0
 ## Dağ kulübeleri (kontrol noktaları), z sırasıyla.
 var cabins: Array[Cabin] = []
-const CABIN_Z := [650.0, 1300.0, 1950.0]
 var _cabin_spots: Array[Vector3] = []
+## Sonsuz mod: parçalar oyuncunun önünde üretilir, arkada silinir.
+var streaming := false
+var _built := 0
+var _cabins_built := 0
+var _chunk_nodes := {}
+var _cur_chunk := -1
 
 var _first_z := 0.0
 var _obstacles: Array = []  # chunk başına Array[Vector4]
@@ -42,27 +47,67 @@ func generate_all(progress: Callable) -> void:
 	_obstacles.resize(chunk_count)
 	_trees.resize(chunk_count)
 	_plan_cabins()
-	for i in chunk_count:
+	var upfront := mini(chunk_count, 16) if streaming else chunk_count
+	for i in upfront:
 		_build_chunk(i)
-		progress.call(float(i + 1) / chunk_count)
+		progress.call(float(i + 1) / upfront)
 		if i % 2 == 1:
 			await get_tree().process_frame
+	_built = upfront
 	_build_landmarks()
 	_build_cabins()
 
 
+## Sonsuz mod: oyuncunun önünü üret, gerisini sil (kare başına en fazla 1 parça).
+func stream(z: float) -> void:
+	if not streaming:
+		return
+	var need := mini(chunk_count, chunk_index(z + 520.0) + 1)
+	if _built < need:
+		_build_chunk(_built)
+		_built += 1
+		_build_cabins()
+	var behind := chunk_index(z - 180.0)
+	for i in _chunk_nodes.keys():
+		if i < behind:
+			for n: Node in _chunk_nodes[i]:
+				if is_instance_valid(n):
+					n.queue_free()
+			_chunk_nodes.erase(i)
+			_obstacles[i] = [] as Array[Vector4]
+			_trees[i] = [] as Array[Vector2]
+
+
+func _own(i: int, n: Node) -> void:
+	if n == null or i < 0:
+		return
+	if not _chunk_nodes.has(i):
+		_chunk_nodes[i] = []
+	_chunk_nodes[i].append(n)
+
+
 ## Kulübe yerleri: pistin kenarında, sırayla sağda / solda.
 func _plan_cabins() -> void:
-	for i in CABIN_Z.size():
-		var z: float = CABIN_Z[i]
+	var zs: Array[float] = [650.0, 1300.0, 1950.0]
+	if streaming:
+		zs.clear()
+		var cz := 650.0
+		while cz < TerrainGen.LENGTH - 100.0:
+			zs.append(cz)
+			cz += 650.0
+	for i in zs.size():
+		var z: float = zs[i]
 		var side := 1.0 if i % 2 == 0 else -1.0
 		var x := terrain.center_x(z) + side * 22.0
 		_cabin_spots.append(Vector3(x, 0.0, z))
 
 
 func _build_cabins() -> void:
-	for i in _cabin_spots.size():
+	for i in range(_cabins_built, _cabin_spots.size()):
 		var spot := _cabin_spots[i]
+		if chunk_index(spot.z) >= _built:
+			break
+		_cabins_built = i + 1
 		# Eğimde havada kalmasın: ayak izinin en yüksek noktasına oturt.
 		var top := -INF
 		for dx in [-2.5, 2.5]:
@@ -226,8 +271,11 @@ func _build_chunk(i: int) -> void:
 	mi.position = origin
 	mi.visibility_range_end = TERRAIN_VIEW
 	add_child(mi)
+	_own(i, mi)
 
 	_build_props(i, zs, origin)
+	if streaming:
+		_kicker_flags(zs, zs + CHUNK_LEN, i)
 
 
 func _build_props(i: int, zs: float, origin: Vector3) -> void:
@@ -270,13 +318,13 @@ func _build_props(i: int, zs: float, origin: Vector3) -> void:
 
 	_obstacles[i] = obstacles
 	_trees[i] = tree_pos
-	_add_multimesh(_tree_mesh, trees, origin, "Trees_%d" % i)
-	_add_multimesh(_rock_mesh, rocks, origin, "Rocks_%d" % i)
+	_own(i, _add_multimesh(_tree_mesh, trees, origin, "Trees_%d" % i))
+	_own(i, _add_multimesh(_rock_mesh, rocks, origin, "Rocks_%d" % i))
 
 
-func _add_multimesh(mesh: Mesh, xforms: Array[Transform3D], origin: Vector3, node_name: String) -> void:
+func _add_multimesh(mesh: Mesh, xforms: Array[Transform3D], origin: Vector3, node_name: String) -> Node:
 	if xforms.is_empty():
-		return
+		return null
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -289,6 +337,7 @@ func _add_multimesh(mesh: Mesh, xforms: Array[Transform3D], origin: Vector3, nod
 	mmi.position = origin
 	mmi.visibility_range_end = PROP_VIEW
 	add_child(mmi)
+	return mmi
 
 
 func _build_landmarks() -> void:
@@ -297,6 +346,8 @@ func _build_landmarks() -> void:
 	var sx := terrain.center_x(start_z)
 	_add_label("KIZAK\nZirve", Vector3(sx - 9.0, terrain.height(sx - 9.0, start_z) + 4.0, start_z), Color(1, 1, 1))
 
+	if streaming:
+		return  # Sonsuz modda bitiş kapısı ve önceden rampa direkleri yok
 	# Bitiş kapısı
 	var fz := TerrainGen.LENGTH
 	var fx := terrain.center_x(fz)
@@ -321,9 +372,15 @@ func _build_landmarks() -> void:
 	add_child(bm)
 	_add_label("BİTİŞ", bm.position + Vector3(0, 0, -0.4), Color(1, 1, 1), 120)
 
-	# Rampa işaret direkleri (görsel rehber)
+	_kicker_flags(-INF, INF, -1)
+
+
+## Rampa işaret direkleri (görsel rehber). owner >= 0: parçaya ait.
+func _kicker_flags(z0: float, z1: float, owner: int) -> void:
 	var orange := _flat_mat(Color(1.0, 0.5, 0.05))
 	for k in terrain.kickers:
+		if k.y < z0 or k.y >= z1:
+			continue
 		for side in [-1.0, 1.0]:
 			var x: float = k.x + side * (k.w + 0.8)
 			var flag := CylinderMesh.new()
@@ -336,6 +393,7 @@ func _build_landmarks() -> void:
 			fm.position = Vector3(x, terrain.height(x, k.y) + 1.1, k.y)
 			fm.visibility_range_end = PROP_VIEW
 			add_child(fm)
+			_own(owner, fm)
 
 
 func _add_label(text: String, at: Vector3, color: Color, size := 96) -> void:

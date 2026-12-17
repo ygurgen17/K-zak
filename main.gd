@@ -18,11 +18,17 @@ var yeti: Yeti
 var day_night: DayNight
 var weather: Weather
 var avalanche: Avalanche
+var quests: QuestTracker
+var interior: CabinInterior
+var _inside_cabin: Cabin
+var progress: Progress
+var ghost: Ghost
 var level: Dictionary
 
 
 func _ready() -> void:
 	level = GameSession.level()
+	TerrainGen.LENGTH = level.get("length", 2400.0)
 	terrain = TerrainGen.new(level["seed"])
 	_setup_environment()
 
@@ -30,6 +36,7 @@ func _ready() -> void:
 	hud.restart_requested.connect(_restart)
 	hud.level_requested.connect(_go_to_level)
 	hud.start_requested.connect(_on_menu_start)
+	hud.endless_requested.connect(start_endless)
 	add_child(hud)
 	hud.set_level_name(level["name"])
 
@@ -42,6 +49,7 @@ func _ready() -> void:
 	world.name = "World"
 	world.terrain = terrain
 	world.forest_bias = level["forest_bias"]
+	world.streaming = level.get("endless", false)
 	add_child(world)
 	await world.generate_all(hud.set_loading)
 
@@ -68,11 +76,13 @@ func _ready() -> void:
 	pickups.name = "Pickups"
 	add_child(pickups)
 	pickups.spacing = level["pickup_spacing"]
+	pickups.lazy = level.get("endless", false)
 	pickups.min_z = start_z + 10.0
 	pickups.setup(terrain, world, player)
 
 	wildlife = Wildlife.new()
 	wildlife.name = "Wildlife"
+	wildlife.lazy = level.get("endless", false)
 	add_child(wildlife)
 	wildlife.setup(terrain, world, player, pickups, level)
 	player.wildlife = wildlife
@@ -100,6 +110,30 @@ func _ready() -> void:
 	avalanche.setup(terrain, player, av)
 	hud.day_night = day_night
 	hud.avalanche = avalanche
+
+	quests = QuestTracker.new()
+	quests.name = "Quests"
+	add_child(quests)
+	progress = Progress.new()
+	progress.name = "Progress"
+	add_child(progress)
+	progress.player = player
+	quests.completed.connect(progress.quest_done)
+	if not level.get("endless", false) and not GameSession.respawn:
+		ghost = Ghost.new()
+		ghost.name = "Ghost"
+		add_child(ghost)
+		ghost.setup(player, str(GameSession.level_index))
+	interior = CabinInterior.new()
+	interior.name = "Interior"
+	add_child(interior)
+	hud.enter_cabin_requested.connect(enter_cabin)
+	hud.cabin_ui.player = player
+	hud.cabin_ui.quests = quests
+	hud.cabin_ui.map_text = _map_text
+	hud.cabin_ui.exit_requested.connect(exit_cabin)
+	hud.cabin_ui.sleep_requested.connect(sleep)
+	hud.cabin_ui.save_requested.connect(_save_at_cabin)
 
 	camera.target = player
 	camera.snap()
@@ -145,9 +179,91 @@ func _begin() -> void:
 		EventBus.hint.emit("yeti", "Yeti peşinde! Hızını koru, kulübeler güvenli")
 
 
+# ---------------------------------------------------------------- Kulübe içi
+
+func enter_cabin() -> void:
+	var c := player.near_cabin()
+	if c == null or player.mounted:
+		return
+	_inside_cabin = c
+	player.inside = true
+	player.action = ""
+	hud.inside = true
+	hud._game_root.visible = false
+	interior.camera.current = true
+	hud.cabin_ui.open()
+	Sfx.play("click", -4.0)
+	EventBus.hint.emit("inside", "Kulübede: yatakta uyu, ocakta pişir, dağcıdan görev al, tahtanı tamir et")
+
+
+func exit_cabin() -> void:
+	player.inside = false
+	hud.inside = false
+	hud.cabin_ui.visible = false
+	hud._game_root.visible = true
+	hud.touch.visible = true
+	camera.current = true
+	_inside_cabin = null
+
+
+## Uyku: zaman ilerler, enerji / can / sıcaklık dolar.
+func sleep(hours: int) -> void:
+	day_night.advance(hours)
+	player.energy.restore(12.0 * hours)
+	player.health.heal(6.0 * hours)
+	player.temperature.change(100.0)
+	player.rest_sleep(hours)
+	EventBus.message.emit("%d saat uyudun. Saat %s" % [hours, day_night.clock_text()])
+	Sfx.play("click", -4.0)
+
+
+func _save_at_cabin() -> void:
+	if _inside_cabin:
+		GameSession.checkpoint = maxi(GameSession.checkpoint, _inside_cabin.index)
+		GameSession.checkpoint_time = run_time
+	Profile.save_now()
+	EventBus.message.emit("Kaydedildi")
+
+
+## Harita panosu: sonraki kulübe, bitiş ve önündeki tehlikeler.
+func _map_text() -> String:
+	var z := player.physics.pos.z
+	var lines: Array[String] = []
+	var next_cabin := ""
+	for c in world.cabins:
+		if c.global_position.z > z + 20.0:
+			next_cabin = "Sonraki kulübe: %d m" % int(c.global_position.z - z)
+			break
+	lines.append(next_cabin if next_cabin != "" else "Sonraki kulübe yok: bitişe yakınsın")
+	lines.append("Bitişe kalan: %d m" % int(maxf(0.0, TerrainGen.LENGTH - z)))
+	var wolves := 0
+	var bears := 0
+	var deer := 0
+	for a in wildlife.animals:
+		if not is_instance_valid(a) or a.is_dead():
+			continue
+		if a.position.z > z and a.position.z < z + 500.0:
+			match a.kind:
+				Animal.Kind.WOLF:
+					wolves += 1
+				Animal.Kind.BEAR:
+					bears += 1
+				Animal.Kind.DEER:
+					deer += 1
+	lines.append("Önündeki 500 m: %d kurt, %d ayı, %d geyik" % [wolves, bears, deer])
+	for t in avalanche.triggers:
+		if t > z and t < z + 800.0:
+			lines.append("Uyarı: %d m ileride çığ bölgesi" % int(t - z))
+	if weather.interval > 0.0:
+		lines.append("Fırtına: %s" % ("şu an sürüyor" if weather.storming else "yaklaşık %d sn sonra" % int(maxf(0.0, weather._timer))))
+	lines.append("Saat: %s" % day_night.clock_text())
+	return "\n".join(lines)
+
+
 func _on_menu_start(index: int) -> void:
 	GameSession.show_menu = false
-	if index != GameSession.level_index:
+	if index != GameSession.level_index or GameSession.endless:
+		GameSession.endless = false
 		_go_to_level(index)
 		return
 	_begin()
@@ -159,9 +275,12 @@ func _physics_process(delta: float) -> void:
 	run_time += delta
 	hud.set_time(run_time)
 	Animal.night = day_night.night_factor()
+	world.stream(player.physics.pos.z)
 	_check_cabins()
 	_check_hints()
-	if player.physics.pos.z >= TerrainGen.LENGTH:
+	if level.get("endless", false):
+		_endless_tick()
+	elif player.physics.pos.z >= TerrainGen.LENGTH:
 		_on_finished()
 
 
@@ -194,10 +313,14 @@ func _on_finished() -> void:
 	EventBus.run_finished.emit(run_time)
 	var reward := 100 * (GameSession.level_index + 1)
 	Profile.add_gold(reward)
+	var stars := progress.finish_level(GameSession.level_index, run_time)
+	var ghost_rec := ghost != null and ghost.finish(run_time)
 	Profile.unlock_level(GameSession.level_index + 1)
 	Sfx.play("buy", -2.0)
 	var t := int(run_time)
-	var body := "Süre %02d:%02d   ·   Can %d   ·   Enerji %d\nBölüm ödülü: +%d altın" % [t / 60, t % 60, int(ceil(player.health.current)), int(ceil(player.energy.current)), reward]
+	var goals: Array = Progress.STAR_GOALS[GameSession.level_index]
+	var body := "%s\nSüre %02d:%02d%s   ·   Kazanılan altın %d\nBölüm ödülü: +%d altın\n(★ bitir · ★ %d sn altı · ★ %d altın)" % [
+		Progress.star_text(stars), t / 60, t % 60, "  (YENİ REKOR)" if ghost_rec else "", progress.run_gold, reward, int(goals[0]), goals[1]]
 	GameSession.checkpoint = -1
 	if GameSession.has_next():
 		var next_name: String = GameSession.LEVELS[GameSession.level_index + 1]["name"]
@@ -206,8 +329,33 @@ func _on_finished() -> void:
 		hud.show_end("Tüm bölümler bitti!", body, [["Baştan başla", _go_to_level.bind(0)], ["Market", hud.open_market], ["Bu bölümü tekrar oyna", _restart]])
 
 
+var _next_milestone := 500.0
+
+
+## Sonsuz mod: her 500 m'de ödül.
+func _endless_tick() -> void:
+	var z := player.physics.pos.z
+	if z >= _next_milestone:
+		var bonus := 25 + int(_next_milestone / 500.0) * 5
+		Profile.add_gold(bonus)
+		EventBus.message.emit("%d m! +%d altın" % [int(_next_milestone), bonus])
+		Sfx.play("coin", -2.0)
+		_next_milestone += 500.0
+
+
 func _on_died() -> void:
 	if state == State.ENDED:
+		return
+	if level.get("endless", false):
+		state = State.ENDED
+		player.controls_enabled = false
+		wildlife.active = false
+		var dist := player.physics.pos.z
+		var rec := Profile.record_distance(dist)
+		if dist >= 5000.0:
+			progress.unlock("marathon")
+		hud.show_end("Sonsuz mod bitti", "Mesafe: %d m%s\nEn iyi: %d m" % [int(dist), "   ·   YENİ REKOR!" if rec else "", int(Profile.best_distance)],
+			[["Tekrar", _restart], ["Market", hud.open_market], ["Ana menü", _to_menu]])
 		return
 	state = State.ENDED
 	player.controls_enabled = false
@@ -239,6 +387,9 @@ func _apply_carry() -> void:
 	player.health.current = c["health"]
 	player.energy.current = c["energy"]
 	player.temperature.current = c.get("temperature", TemperatureComponent.MAX)
+	player.needs.hunger = c.get("hunger", 100.0)
+	player.needs.thirst = c.get("thirst", 100.0)
+	player.needs.sleep = c.get("sleep", 100.0)
 	GameSession.carry = {}
 
 
@@ -248,13 +399,36 @@ func _next_level() -> void:
 		"health": maxf(player.health.current, 30.0),
 		"energy": maxf(player.energy.current, 30.0),
 		"temperature": maxf(player.temperature.current, 50.0),
+		"hunger": maxf(player.needs.hunger, 40.0),
+		"thirst": maxf(player.needs.thirst, 40.0),
+		"sleep": maxf(player.needs.sleep, 40.0),
 	}
 	GameSession.level_index += 1
 	get_tree().paused = false
 	get_tree().reload_current_scene()
 
 
+func _to_menu() -> void:
+	GameSession.reset_run()
+	GameSession.show_menu = true
+	GameSession.endless = false
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+func start_endless() -> void:
+	if Profile.unlocked < 1:
+		EventBus.message.emit("Sonsuz mod için 1. bölümü bitir")
+		return
+	GameSession.reset_run()
+	GameSession.show_menu = false
+	GameSession.endless = true
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
 func _go_to_level(index: int) -> void:
+	GameSession.endless = false
 	if index > Profile.unlocked:
 		EventBus.message.emit("Bu bölüm kilitli")
 		return

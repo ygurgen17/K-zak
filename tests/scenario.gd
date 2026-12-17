@@ -292,5 +292,97 @@ func _run() -> void:
 	p.controls_enabled = true
 	p.auto_brake = false
 
+	# 22) Kulübe içi
+	var cab: Cabin = main.world.cabins[1]
+	p.place_at(cab.spawn_point())
+	await _wait(0.3)
+	if p.mounted:
+		p.toggle_mount()
+	main.enter_cabin()
+	check(p.inside and main.hud.cabin_ui.visible and main.interior.camera.current, "kulübeye girildi")
+	var h_before: float = main.day_night.hour
+	p.energy.current = 10.0
+	p.needs.sleep = 10.0
+	main.sleep(4)
+	check(p.energy.current > 50.0 and p.needs.sleep > 60.0, "uyuyunca enerji ve uyku doldu")
+	check(absf(fposmod(main.day_night.hour - h_before, 24.0) - 4.0) < 0.2, "uyurken 4 saat geçti")
+	Profile.inventory[ItemDB.MEAT] = 1
+	p.needs.hunger = 20.0
+	main.hud.cabin_ui._cook(ItemDB.MEAT, 60.0, 25.0)
+	check(p.needs.hunger > 70.0 and p.inventory.count(ItemDB.MEAT) == 0, "ocakta et pişirilip yendi")
+	Profile.inventory[ItemDB.WOOD] = 3
+	main.hud.cabin_ui._stash(ItemDB.WOOD, true)
+	check(Profile.stash.get(ItemDB.WOOD, 0) >= 1 and p.inventory.count(ItemDB.WOOD) == 2, "sandığa odun bırakıldı")
+	main.hud.cabin_ui._stash(ItemDB.WOOD, false)
+	check(p.inventory.count(ItemDB.WOOD) == 3, "sandıktan geri alındı")
+	main.quests.accept({"id": "wood", "text": "2 odun", "need": 2, "reward": 80, "progress": 0})
+	var gq := Profile.gold
+	check(main.quests.turn_in(p) and Profile.gold == gq + 80 and p.inventory.count(ItemDB.WOOD) == 1, "dağcı görevi teslim edildi (+80)")
+	Profile.durability[Profile.equipped["ride"]] = 10.0
+	Profile.inventory[ItemDB.WOOD] = 2
+	main.hud.cabin_ui._repair(true)
+	check(Profile.ride_durability() == 100.0, "tamir tezgâhında onarıldı")
+	check(main._map_text().contains("Bitişe kalan"), "harita bilgisi")
+	main.hud.cabin_ui._select("map")
+	await _wait(0.5)
+	if shots != "":
+		get_viewport().get_texture().get_image().save_png(shots + "/inside.png")
+	Profile.owned["canteen"] = true
+	Profile.owned["thermos"] = true
+	Profile.inventory[ItemDB.WATER] = 0
+	p.melt_snow()
+	await _wait(3.5)
+	check(p.inventory.count(ItemDB.WATER) == 3, "kulübede kar eritildi: 3 su")
+	p.brew_tea()
+	await _wait(3.0)
+	check(p.inventory.count(ItemDB.TEA) == 1 and p.inventory.count(ItemDB.WATER) == 2, "çay demlendi")
+	main.exit_cabin()
+	check(not p.inside and main.camera.current, "kulübeden çıkıldı")
+
+	# 23) İhtiyaçlar, yara, ağırlık
+	p.needs.thirst = 20.0
+	p.use_item(ItemDB.WATER)
+	check(p.needs.thirst > 60.0, "su içildi")
+	p.temperature.current = 40.0
+	p.use_item(ItemDB.TEA)
+	check(p.temperature.current > 70.0, "sıcak çay ısıttı")
+	p.needs.injure("leg")
+	p.apply_loadout()
+	check(p.physics.gas_accel < 4.0 * (1.0 + 0.25 * Profile.upgrade_level("power")) - 0.1, "bacak yarası yavaşlatıyor")
+	Profile.inventory[ItemDB.BANDAGE] = 1
+	p.use_item(ItemDB.BANDAGE)
+	p.apply_loadout()
+	check(p.needs.injury == "", "sargı yarayı iyileştirdi")
+	var h0n: float = p.needs.hunger
+	await _wait(3.0)
+	check(p.needs.hunger < h0n, "zamanla acıkıyor")
+	Profile.inventory[ItemDB.WOOD] = 20
+	Profile.gold = 1000
+	check(not Profile.buy_item(ItemDB.FOOD), "çanta doluyken satın alınamıyor")
+	Profile.inventory[ItemDB.WOOD] = 0
+
+	# 24) Kayak, grab, yıldız, başarım, günlük görev, hayalet
+	Profile.gold = 5000
+	check(Profile.buy("ski_basic") and Profile.riding_ski() and p.physics.edge_grip >= 10.0, "kayak alındı, kayak fiziği uygulandı")
+	Profile.equip("board_wood")
+	var gg := Profile.gold
+	p.streak = 0
+	p._reward_jump(3.5, 15.0, 0, 0, true)
+	check(Profile.gold - gg == 30, "grab ödülü ×1.5 (+%d)" % (Profile.gold - gg))
+	check(Profile.achievements.get("first_flip", false) == false, "takla başarımı henüz yok")
+	p._reward_jump(3.5, 15.0, 0, 1, false)
+	check(Profile.achievements.get("first_flip", false), "takla başarımı açıldı")
+	main.progress.run_gold = 500
+	var st: int = main.progress.finish_level(0, 100.0)
+	check(st == 3 and Profile.stars.get("0", 0) == 3, "3 yıldız kazanıldı")
+	var tasks: Array = Profile.daily.get("tasks", [])
+	check(tasks.size() == 3, "günün 3 görevi var")
+	var t0: Dictionary = tasks[0]
+	t0["progress"] = t0["need"]
+	var gd := Profile.gold
+	check(Progress.claim_daily(0) and Profile.gold == gd + int(t0["reward"]), "günlük görev ödülü alındı")
+	check(not Progress.claim_daily(0), "ödül iki kez alınamıyor")
+	check(main.ghost != null, "hayalet kaydı çalışıyor")
+
 	print("SENARYO: %d hata" % _fails)
 	get_tree().quit(1 if _fails > 0 else 0)

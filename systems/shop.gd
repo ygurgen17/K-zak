@@ -9,6 +9,9 @@ const ITEM_PRICES := {
 	ItemDB.LIGHTER: 30,
 	ItemDB.WOOD: 15,
 	ItemDB.MEDKIT: 40,
+	ItemDB.WATER: 10,
+	ItemDB.BANDAGE: 25,
+	ItemDB.REPAIR: 50,
 }
 
 ## Yuvalar ve sırayla modelleri. Değerler çarpan / doğrudan istatistiktir.
@@ -33,6 +36,11 @@ const MODELS := {
 		"desc": "Daha hızlı, daha iyi dönüş.", "friction": 0.85, "grip": 1.12, "turn": 1.1, "drag": 0.93},
 	"sled_race": {"slot": "ride", "sled": true, "name": "Yarış Kızağı", "price": 1750,
 		"desc": "Kızakların en hızlısı.", "friction": 0.72, "grip": 1.25, "turn": 1.2, "drag": 0.86},
+	# Kayak: keskin dönüş, iyi tutuş; ters inişte düşer
+	"ski_basic": {"slot": "ride", "sled": false, "ski": true, "name": "Kayak", "price": 300,
+		"desc": "Keskin dönüş, güçlü tutuş. Orta hız.", "friction": 1.0, "grip": 1.0, "turn": 1.0, "drag": 1.0},
+	"ski_pro": {"slot": "ride", "sled": false, "ski": true, "name": "Pro Kayak", "price": 900,
+		"desc": "Yarış kayağı: hızlı ve çok çevik.", "friction": 0.8, "grip": 1.2, "turn": 1.15, "drag": 0.9},
 	# Mont: soğuk çarpanı
 	"jacket_thin": {"slot": "jacket", "name": "İnce Mont", "price": 0,
 		"desc": "Az korur.", "cold": 1.0},
@@ -52,6 +60,8 @@ const MODELS := {
 const TOOLS := {
 	"axe": {"name": "Balta", "price": 200, "desc": "Ağaç dibinde odun kes."},
 	"shovel": {"name": "Kürek", "price": 0, "desc": "Kar kaz: çukursuz ateş yanmaz."},
+	"canteen": {"name": "Matara", "price": 100, "desc": "Ateşte kar eritip su yap (3 yudum)."},
+	"thermos": {"name": "Termos", "price": 150, "desc": "Ateşte sudan sıcak çay demle: susuzluk ve ısınma."},
 }
 
 const UPGRADES := {
@@ -59,6 +69,7 @@ const UPGRADES := {
 	"power": {"name": "Güç", "max": 3, "base": 200, "desc": "Gaz +%25, kazma ve kesme %20 hızlı"},
 	"axe": {"name": "Balta", "max": 2, "base": 140, "desc": "Kesim başına +1 odun", "requires": "axe"},
 	"shovel": {"name": "Kürek", "max": 2, "base": 100, "desc": "Daha hızlı kazma", "requires": "shovel"},
+	"bag": {"name": "Sırt çantası", "max": 3, "base": 120, "desc": "+10 kg taşıma kapasitesi"},
 }
 
 ## Varsayılan (bedava) modeller.
@@ -75,6 +86,10 @@ static func model(id: String) -> Dictionary:
 
 static func is_sled(id: String) -> bool:
 	return MODELS[id].get("sled", false)
+
+
+static func is_ski(id: String) -> bool:
+	return MODELS[id].get("ski", false)
 
 
 static func models_in(slot: String) -> Array[String]:
