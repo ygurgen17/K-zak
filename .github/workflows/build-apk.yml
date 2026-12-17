@@ -59,11 +59,18 @@ jobs:
           timeout 300 godot --headless --path . --fixed-fps 60 -- --menutest
           timeout 600 godot --headless --path . --fixed-fps 60 -- --scenario
 
+      - name: İmza anahtarını Secrets'tan al
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "KEYSTORE_BASE64 secret eksik"; exit 1; }
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/kizak.keystore"
+
       - name: APK oluştur
         env:
-          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/signing/kizak.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ runner.temp }}/kizak.keystore
           GODOT_ANDROID_KEYSTORE_RELEASE_USER: kizak
-          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: kizak-android
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/" export_presets.cfg
           mkdir -p build

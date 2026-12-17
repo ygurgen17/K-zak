@@ -118,4 +118,4 @@ godot --headless --path . --fixed-fps 60 -- --autoplay --seconds=120
 7. Yaralanma, ekipman aşınması, gelişim sistemi
 8. Optimizasyon ve cila
 
-> Not: `signing/kizak.keystore` yalnızca yandan yükleme (sideload) için kullanılan bir anahtardır. Play Store'a çıkmadan önce gizli bir anahtar oluşturulup GitHub Secrets'a taşınmalıdır.
+> Not: İmza anahtarı depoda tutulmaz; GitHub Secrets'taki `KEYSTORE_BASE64` ve `KEYSTORE_PASSWORD` ile derleme sırasında kullanılır.
