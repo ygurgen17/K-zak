@@ -90,6 +90,8 @@ var _attack_cd := 0.0
 var _attack_anim := 0.0
 var _walk_phase := 0.0
 var _lamp: SpotLight3D
+var _jacket_mat: StandardMaterial3D
+var _hat_mat: StandardMaterial3D
 
 
 func setup(p_terrain: TerrainGen, p_world: World) -> void:
@@ -182,13 +184,9 @@ func apply_loadout() -> void:
 		_board.visible = not sled and not ski
 		_sled.visible = sled
 		_skis.visible = ski
-		var tint := Color(0.8, 0.1, 0.15)
-		match Profile.equipped["ride"]:
-			"board_carbon":
-				tint = Color(0.15, 0.15, 0.18)
-			"board_pro":
-				tint = Color(0.95, 0.75, 0.15)
-		(_board.material_override as StandardMaterial3D).albedo_color = tint
+		(_board.material_override as StandardMaterial3D).albedo_color = Profile.cosmetic_color("board")
+		_jacket_mat.albedo_color = Profile.cosmetic_color("jacket")
+		_hat_mat.albedo_color = Profile.cosmetic_color("hat")
 
 
 # ---------------------------------------------------------------- Eylemler
@@ -356,6 +354,8 @@ func rest_state() -> String:
 		return "inside"
 	if near_cabin() != null:
 		return "cabin"
+	if Cave.nearest_in_range(get_tree(), physics.pos) != null:
+		return "cave"
 	if Campfire.nearest_in_range(get_tree(), physics.pos) != null:
 		return "fire"
 	if SnowPit.nearest_in_range(get_tree(), physics.pos) != null:
@@ -531,6 +531,8 @@ func _physics_process(delta: float) -> void:
 	var gas := false
 	if active:
 		steer_in = Input.get_axis("steer_left", "steer_right")
+		if Profile.tilt:
+			steer_in += tilt_steer()
 		# Hassasiyet eğrisi: küçük hareketler yumuşak, tam basış keskin.
 		steer_in = signf(steer_in) * pow(absf(steer_in), 1.5)
 		brake = brake or Input.is_action_pressed("brake")
@@ -633,6 +635,12 @@ func _rest(delta: float) -> void:
 		"fire":
 			health.heal(Campfire.HEAL_PER_SEC * delta)
 			energy.restore(Campfire.ENERGY_PER_SEC * delta)
+		"cave":
+			health.heal(Cave.HEAL_PER_SEC * delta)
+			energy.restore(Cave.ENERGY_PER_SEC * delta)
+			var cv := Cave.nearest_in_range(get_tree(), physics.pos)
+			if cv and not cv.looted:
+				cv.loot(self)
 		"pit":
 			health.heal(SnowPit.HEAL_PER_SEC * delta)
 			energy.restore(SnowPit.ENERGY_PER_SEC * delta)
@@ -672,6 +680,8 @@ func _update_temperature(delta: float) -> void:
 		temperature.change(Cabin.WARM_PER_SEC * delta)
 	elif Campfire.nearest_in_range(get_tree(), physics.pos) != null:
 		temperature.change(FIRE_WARM * delta)
+	elif not mounted and Cave.nearest_in_range(get_tree(), physics.pos) != null:
+		temperature.change(Cave.WARM_PER_SEC * delta)
 	elif not mounted and SnowPit.nearest_in_range(get_tree(), physics.pos) != null:
 		temperature.change(PIT_WARM * delta)
 	elif mounted:
@@ -770,6 +780,17 @@ func _reward_jump(height: float, speed: float, halves: int, flips := 0, grab := 
 	if record:
 		parts.append("REKOR")
 	EventBus.jump_rewarded.emit(gold, height, "  ·  ".join(parts))
+
+
+## Telefon eğimi ile dönüş (-1..1). Kalibrasyon: eğme başlangıcı yatay kabul.
+func tilt_steer() -> float:
+	var g := Input.get_gravity()
+	if g.length() < 1.0:
+		return 0.0
+	var v := clampf(g.y / 4.5, -1.0, 1.0)
+	if absf(v) < 0.08:
+		v = 0.0
+	return -v if Profile.tilt_invert else v
 
 
 func _downhill_heading() -> float:
@@ -872,8 +893,10 @@ func _update_visual(delta: float, steer: float) -> void:
 
 func _build_visual() -> void:
 	var jacket := _mat(Color(0.95, 0.42, 0.08))
+	_jacket_mat = jacket
 	var pants := _mat(Color(0.12, 0.15, 0.28))
 	var helmet := _mat(Color(0.95, 0.95, 0.97))
+	_hat_mat = helmet
 	var skin := _mat(Color(0.86, 0.68, 0.55))
 	var wood := _mat(Color(0.55, 0.33, 0.16))
 	var metal := _mat(Color(0.25, 0.25, 0.28))

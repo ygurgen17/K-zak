@@ -101,6 +101,20 @@ func _refresh() -> void:
 			_row(t["name"], t["desc"], "Al  %d" % price, Profile.can_afford(price),
 				func() -> void: Profile.buy(id))
 
+	_section("Görünüm")
+	var names := {"jacket": ["Turuncu", "Mavi", "Kırmızı", "Yeşil", "Mor", "Sarı"],
+		"hat": ["Beyaz", "Siyah", "Kırmızı", "Turkuaz", "Turuncu"],
+		"board": ["Kırmızı", "Mavi", "Siyah", "Altın", "Yeşil", "Pembe"]}
+	var parts := {"jacket": "Mont rengi", "hat": "Kask rengi", "board": "Tahta rengi"}
+	for part: String in parts:
+		for i in Profile.COSMETIC_COLORS[part].size():
+			var owned := Profile.has_cosmetic(part, i)
+			var using: bool = Profile.cosmetics.get(part, 0) == i
+			var label := "Kullanılıyor" if using else ("Kullan" if owned else "Al  %d" % Profile.COSMETIC_PRICE)
+			_row("%s: %s" % [parts[part], names[part][i]], "Sadece görünüm", label,
+				not using and (owned or Profile.can_afford(Profile.COSMETIC_PRICE)),
+				func() -> void: Profile.buy_cosmetic(part, i))
+
 	_section("Geliştirme")
 	for id: String in Shop.UPGRADES:
 		var up: Dictionary = Shop.UPGRADES[id]

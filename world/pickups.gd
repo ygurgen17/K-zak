@@ -101,6 +101,14 @@ func _spawn_coins(rng: RandomNumberGenerator) -> void:
 				continue
 			_pending_coins.append([cx, cz])
 		z += rng.randf_range(24.0, 42.0)
+	# Yol ayrımlarında riskli tarafa (+x) yoğun altın
+	for f in terrain.forks:
+		var fz := f.x + 10.0
+		while fz < f.y - 10.0:
+			for k in 4:
+				_pending_coins.append([terrain.center_x(fz) + 18.0 + k * 1.5, fz + k * 2.0])
+			fz += 14.0
+	_pending_coins.sort_custom(func(a: Array, b: Array) -> bool: return a[1] < b[1])
 
 
 ## Önündeki eşyaları üret (tembel modda yalnızca yakındakiler).

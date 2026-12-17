@@ -30,6 +30,17 @@ var hints_seen := {}
 var hints_on := true
 var sound_on := true
 var vibrate_on := true
+var music_on := true
+## 0 düşük, 1 orta, 2 yüksek
+var graphics := 1
+var tilt := false
+var tilt_invert := false
+## 0 küçük, 1 normal, 2 büyük
+var button_size := 1
+var left_handed := false
+## Kozmetik: parça -> seçili renk indeksi; sahip olunanlar "parça:indeks"
+var cosmetics := {"jacket": 0, "hat": 0, "board": 0}
+var cosmetics_owned := {}
 ## Testlerde false: diske yazılmaz.
 var persist := true
 
@@ -66,6 +77,14 @@ func _defaults() -> void:
 	hints_on = true
 	sound_on = true
 	vibrate_on = true
+	music_on = true
+	graphics = 1
+	tilt = false
+	tilt_invert = false
+	button_size = 1
+	left_handed = false
+	cosmetics = {"jacket": 0, "hat": 0, "board": 0}
+	cosmetics_owned = {}
 
 
 func _load() -> void:
@@ -90,6 +109,14 @@ func _load() -> void:
 	hints_on = cfg.get_value("p", "hints_on", hints_on)
 	sound_on = cfg.get_value("p", "sound_on", sound_on)
 	vibrate_on = cfg.get_value("p", "vibrate_on", vibrate_on)
+	music_on = cfg.get_value("p", "music_on", music_on)
+	graphics = cfg.get_value("p", "graphics", graphics)
+	tilt = cfg.get_value("p", "tilt", tilt)
+	tilt_invert = cfg.get_value("p", "tilt_invert", tilt_invert)
+	button_size = cfg.get_value("p", "button_size", button_size)
+	left_handed = cfg.get_value("p", "left_handed", left_handed)
+	_merge(cosmetics, cfg.get_value("p", "cosmetics", {}))
+	_merge(cosmetics_owned, cfg.get_value("p", "cosmetics_owned", {}))
 	_migrate_old()
 
 
@@ -136,6 +163,14 @@ func save_now() -> void:
 	cfg.set_value("p", "hints_on", hints_on)
 	cfg.set_value("p", "sound_on", sound_on)
 	cfg.set_value("p", "vibrate_on", vibrate_on)
+	cfg.set_value("p", "music_on", music_on)
+	cfg.set_value("p", "graphics", graphics)
+	cfg.set_value("p", "tilt", tilt)
+	cfg.set_value("p", "tilt_invert", tilt_invert)
+	cfg.set_value("p", "button_size", button_size)
+	cfg.set_value("p", "left_handed", left_handed)
+	cfg.set_value("p", "cosmetics", cosmetics)
+	cfg.set_value("p", "cosmetics_owned", cosmetics_owned)
 	cfg.save(PATH)
 
 
@@ -350,3 +385,40 @@ func set_vibrate(on: bool) -> void:
 
 func _apply_sound() -> void:
 	AudioServer.set_bus_mute(AudioServer.get_bus_index("Master"), not sound_on)
+	var mb := AudioServer.get_bus_index("Music")
+	if mb >= 0:
+		AudioServer.set_bus_mute(mb, not music_on)
+
+
+## Kozmetik: renk paletleri (ilk renk bedava)
+const COSMETIC_COLORS := {
+	"jacket": [Color(0.95, 0.42, 0.08), Color(0.15, 0.45, 0.85), Color(0.85, 0.12, 0.18), Color(0.2, 0.6, 0.3), Color(0.55, 0.2, 0.7), Color(0.95, 0.85, 0.15)],
+	"hat": [Color(0.95, 0.95, 0.97), Color(0.1, 0.1, 0.12), Color(0.9, 0.2, 0.2), Color(0.2, 0.75, 0.9), Color(0.95, 0.6, 0.1)],
+	"board": [Color(0.8, 0.1, 0.15), Color(0.1, 0.6, 0.9), Color(0.15, 0.15, 0.18), Color(0.95, 0.75, 0.15), Color(0.3, 0.8, 0.4), Color(0.9, 0.3, 0.8)],
+}
+const COSMETIC_PRICE := 60
+
+
+func cosmetic_color(part: String) -> Color:
+	return COSMETIC_COLORS[part][cosmetics.get(part, 0)]
+
+
+func has_cosmetic(part: String, idx: int) -> bool:
+	return idx == 0 or cosmetics_owned.get("%s:%d" % [part, idx], false)
+
+
+func buy_cosmetic(part: String, idx: int) -> bool:
+	if not has_cosmetic(part, idx):
+		if not _pay(COSMETIC_PRICE):
+			return false
+		cosmetics_owned["%s:%d" % [part, idx]] = true
+		EventBus.purchased.emit("cosmetic")
+	cosmetics[part] = idx
+	mark_changed()
+	return true
+
+
+func set_music(on: bool) -> void:
+	music_on = on
+	_apply_sound()
+	mark_changed()

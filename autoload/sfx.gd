@@ -2,13 +2,15 @@ extends Node
 ## Ses yöneticisi. Tek seferlik sesler için oynatıcı havuzu,
 ## döngüler için hazır akışlar sağlar. Oyun olaylarını dinleyip ses çalar.
 
-const LOOPS := ["wind", "slide", "fire"]
+const LOOPS := ["wind", "slide", "fire", "music_calm", "music_chase"]
 const NAMES := ["wind", "slide", "fire", "coin", "pickup", "jump", "land", "crash", "howl",
-	"bite", "roar", "dig", "chop", "ignite", "buy", "click", "eat", "shot", "bow"]
+	"bite", "roar", "dig", "chop", "ignite", "buy", "click", "eat", "shot", "bow", "music_calm", "music_chase"]
 
 var streams := {}
 var _pool: Array[AudioStreamPlayer] = []
 var _next := 0
+var _music: Array[AudioStreamPlayer] = []
+var _music_want := ""
 
 
 func _ready() -> void:
@@ -26,6 +28,18 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_pool.append(p)
+	if AudioServer.get_bus_index("Music") < 0:
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, "Music")
+		AudioServer.set_bus_send(AudioServer.bus_count - 1, "Master")
+	for n in ["music_calm", "music_chase"]:
+		var mp := AudioStreamPlayer.new()
+		mp.stream = streams.get(n)
+		mp.bus = "Music"
+		mp.volume_db = -60.0
+		add_child(mp)
+		_music.append(mp)
+	Profile._apply_sound()
 
 	EventBus.item_picked.connect(func(_id: String, _a: int) -> void: play("pickup", -4.0))
 	EventBus.gold_picked.connect(func(_a: int) -> void: play("coin", -8.0, 0.08))
@@ -41,6 +55,24 @@ func _ready() -> void:
 			vibrate(90))
 	EventBus.jump_rewarded.connect(func(_g: int, _h: float, _i: String) -> void: vibrate(40))
 	EventBus.animal_killed.connect(func(_n: String, _g: int) -> void: vibrate(60))
+
+
+## Müzik: "calm", "chase" ya da "" (sustur). Yumuşak geçiş.
+func set_music(kind: String) -> void:
+	_music_want = kind
+	for i in _music.size():
+		var want := (i == 0 and kind == "calm") or (i == 1 and kind == "chase")
+		if want and not _music[i].playing:
+			_music[i].play()
+
+
+func _process(delta: float) -> void:
+	for i in _music.size():
+		var want := (i == 0 and _music_want == "calm") or (i == 1 and _music_want == "chase")
+		var target := (-14.0 if i == 0 else -10.0) if want else -60.0
+		_music[i].volume_db = move_toward(_music[i].volume_db, target, delta * 25.0)
+		if not want and _music[i].playing and _music[i].volume_db <= -59.0:
+			_music[i].stop()
 
 
 ## Kısa titreşim (ayarlardan kapatılabilir).

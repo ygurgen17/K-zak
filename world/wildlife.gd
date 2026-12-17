@@ -191,7 +191,8 @@ func _physics_process(delta: float) -> void:
 		var near := absf(a.position.z - pz) < ACTIVE_RANGE
 		a.visible = near
 		if near:
-			var safe := Cabin.nearest_in_range(get_tree(), a.global_position, Cabin.SAFE_RANGE) != null
+			var safe := Cabin.nearest_in_range(get_tree(), a.global_position, Cabin.SAFE_RANGE) != null \
+				or Cave.nearest_in_range(get_tree(), a.global_position, 12.0) != null
 			a.tick(delta, player, noise, safe)
 	var player_safe := player.inside or Cabin.nearest_in_range(get_tree(), player.physics.pos, Cabin.SAFE_RANGE) != null
 	for i in range(hunters.size() - 1, -1, -1):

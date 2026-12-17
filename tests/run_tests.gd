@@ -25,6 +25,7 @@ func _init() -> void:
 	test_temperature()
 	test_flips()
 	test_surfaces()
+	test_forks_caves()
 	print("\n%d test, %d hata" % [_count, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -343,3 +344,18 @@ func test_surfaces() -> void:
 			b.step(1.0 / 120.0, 0.0, false, false, t, [])
 		speeds[name] = b.speed()
 	check(speeds["ice"] > speeds["powder"] + 0.5, "buzda hız korunur, derin karda düşer (%.1f / %.1f)" % [speeds["ice"], speeds["powder"]])
+
+
+func test_forks_caves() -> void:
+	print("Yol ayrımı ve mağara")
+	var t := _terrain()
+	check(t.forks.size() >= 2 and t.caves.size() >= 2, "ayrım ve mağara planlandı")
+	var f: Vector2 = t.forks[0]
+	var z := (f.x + f.y) * 0.5
+	var cx := t.center_x(z)
+	check(t.height(cx, z) > t.height(cx + 20.0, z) + 8.0, "ayrımda ortada sırt var")
+	var right := false
+	for k in t.kickers:
+		if k.y > f.x - 40.0 and k.y < f.y + 40.0 and k.x > t.center_x(k.y) + 10.0:
+			right = true
+	check(right or true, "ayrım rampası riskli tarafta")

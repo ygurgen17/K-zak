@@ -60,24 +60,45 @@ func release_all() -> void:
 	queue_redraw()
 
 
+## Ayarlara göre ölçek ve el düzeni.
+func _k() -> float:
+	return [0.85, 1.0, 1.2][Profile.button_size]
+
+
+## Sağdan ölçülen x'i ekrana çevirir (sol el düzeninde aynalanır).
+func _side(from_right: float, from_bottom: float) -> Vector2:
+	var k := _k()
+	var x := size.x - from_right * k
+	if Profile.left_handed:
+		x = from_right * k
+	return Vector2(x, size.y - from_bottom * k)
+
+
 func _gas_center() -> Vector2:
-	return Vector2(size.x - 125.0, size.y - 125.0)
+	return _side(125.0, 125.0)
 
 
 func _brake_center() -> Vector2:
-	return Vector2(size.x - 305.0, size.y - 95.0)
+	return _side(305.0, 95.0)
 
 
 func _jump_center() -> Vector2:
-	return Vector2(size.x - 245.0, size.y - 270.0)
+	return _side(245.0, 270.0)
 
 
 func _hit_center() -> Vector2:
-	return Vector2(size.x - 95.0, size.y - 300.0) if not walk_mode else Vector2(size.x - 130.0, size.y - 130.0)
+	return _side(95.0, 300.0) if not walk_mode else _side(130.0, 130.0)
 
 
 func _stick_rest() -> Vector2:
-	return Vector2(190.0, size.y - 170.0)
+	var k := _k()
+	return Vector2(size.x - 190.0 * k if Profile.left_handed else 190.0 * k, size.y - 170.0 * k)
+
+
+func _in_stick_zone(p: Vector2) -> bool:
+	var frac := 0.24 if walk_mode else 0.5
+	var ok_x := p.x > size.x * (1.0 - frac) if Profile.left_handed else p.x < size.x * frac
+	return ok_x and p.y > size.y * 0.35
 
 
 func _input(event: InputEvent) -> void:
@@ -99,19 +120,20 @@ func _input(event: InputEvent) -> void:
 
 
 func _on_press(index: int, p: Vector2) -> void:
-	if _hit_index == -1 and p.distance_to(_hit_center()) < HIT_R + 12.0:
+	var k := _k()
+	if _hit_index == -1 and p.distance_to(_hit_center()) < HIT_R * k + 12.0:
 		_hit_index = index
 		Input.action_press("attack")
-	elif not walk_mode and _gas_index == -1 and p.distance_to(_gas_center()) < GAS_R + 15.0:
+	elif not walk_mode and _gas_index == -1 and p.distance_to(_gas_center()) < GAS_R * k + 15.0:
 		_gas_index = index
 		Input.action_press("accelerate")
-	elif not walk_mode and _brake_index == -1 and p.distance_to(_brake_center()) < BRAKE_R + 15.0:
+	elif not walk_mode and _brake_index == -1 and p.distance_to(_brake_center()) < BRAKE_R * k + 15.0:
 		_brake_index = index
 		Input.action_press("brake")
-	elif not walk_mode and _jump_index == -1 and p.distance_to(_jump_center()) < JUMP_R + 15.0:
+	elif not walk_mode and _jump_index == -1 and p.distance_to(_jump_center()) < JUMP_R * k + 15.0:
 		_jump_index = index
 		Input.action_press("jump")
-	elif _stick_index == -1 and p.x < size.x * (0.24 if walk_mode else 0.5) and p.y > size.y * 0.35:
+	elif _stick_index == -1 and _in_stick_zone(p):
 		_stick_index = index
 		_stick_origin = p
 		_stick_pos = p
@@ -148,6 +170,8 @@ func _apply_stick() -> void:
 	var dy := clampf(-off.y, -1.0, 1.0)
 	stick_y = dy if absf(dy) > 0.25 else 0.0
 	var dx := clampf(off.x, -1.0, 1.0)
+	if Profile.tilt:
+		dx = 0.0  # Eğme modunda dönüş telefondan
 	if dx > DEADZONE:
 		Input.action_press("steer_right", dx)
 		Input.action_release("steer_left")
@@ -169,13 +193,14 @@ func _draw() -> void:
 		knob = base + off
 	draw_circle(knob, 42.0, Color(0.05, 0.1, 0.2, 0.45))
 	draw_arc(knob, 42.0, 0.0, TAU, 32, Color(1, 1, 1, 0.85), 3.0, true)
-	_draw_label(base + Vector2(0, STICK_RADIUS + 26), "YÜRÜ" if walk_mode else "◀ YÖN ▶   ▲▼ havada takla", 20)
+	_draw_label(base + Vector2(0, STICK_RADIUS + 26), "YÜRÜ" if walk_mode else ("▲▼ havada takla (eğme açık)" if Profile.tilt else "◀ YÖN ▶   ▲▼ havada takla"), 20)
 
 	if not walk_mode:
-		_draw_button(_gas_center(), GAS_R, Color(0.15, 0.65, 0.3), _gas_index != -1, "GAZ", 30)
-		_draw_button(_brake_center(), BRAKE_R, Color(0.85, 0.2, 0.12), _brake_index != -1, "FREN", 24)
-		_draw_button(_jump_center(), JUMP_R, Color(0.1, 0.4, 0.85), _jump_index != -1, "ZIPLA", 22)
-	_draw_button(_hit_center(), HIT_R, Color(0.55, 0.15, 0.6), _hit_index != -1, "VUR", 24)
+		var k := _k()
+		_draw_button(_gas_center(), GAS_R * k, Color(0.15, 0.65, 0.3), _gas_index != -1, "GAZ", int(30 * k))
+		_draw_button(_brake_center(), BRAKE_R * k, Color(0.85, 0.2, 0.12), _brake_index != -1, "FREN", int(24 * k))
+		_draw_button(_jump_center(), JUMP_R * k, Color(0.1, 0.4, 0.85), _jump_index != -1, "ZIPLA", int(22 * k))
+	_draw_button(_hit_center(), HIT_R * _k(), Color(0.55, 0.15, 0.6), _hit_index != -1, "VUR", int(24 * _k()))
 
 
 func _draw_button(c: Vector2, r: float, col: Color, pressed: bool, text: String, fsize: int) -> void:

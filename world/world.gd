@@ -7,8 +7,9 @@ extends Node3D
 const CHUNK_LEN := 60.0
 const CELL := 2.5
 const X_SPAN := 215.0
-const TERRAIN_VIEW := 520.0
-const PROP_VIEW := 360.0
+## Görüş mesafeleri (grafik ayarına göre değişir).
+static var TERRAIN_VIEW := 520.0
+static var PROP_VIEW := 360.0
 
 var terrain: TerrainGen
 var chunk_count := 0
@@ -56,6 +57,32 @@ func generate_all(progress: Callable) -> void:
 	_built = upfront
 	_build_landmarks()
 	_build_cabins()
+	_build_forks_and_caves()
+
+
+## Yol ayrımı tabelaları ve mağaralar.
+var _forks_built := 0
+var _caves_built := 0
+
+
+func _build_forks_and_caves() -> void:
+	while _forks_built < terrain.forks.size():
+		var f := terrain.forks[_forks_built]
+		if chunk_index(f.x) >= _built:
+			break
+		_forks_built += 1
+		var cx := terrain.center_x(f.x - 25.0)
+		_add_label("◀ RİSKLİ: altın + rampa     GÜVENLİ ▶", Vector3(cx, terrain.height(cx, f.x - 25.0) + 5.0, f.x - 25.0), Color(1, 0.9, 0.5), 64)
+	while _caves_built < terrain.caves.size():
+		var c := terrain.caves[_caves_built]
+		if chunk_index(c.y) >= _built:
+			break
+		_caves_built += 1
+		var cave := Cave.new()
+		cave.side = c.z
+		add_child(cave)
+		cave.global_position = Vector3(c.x, terrain.height(c.x, c.y), c.y)
+		_obstacles[chunk_index(c.y)].append(Vector4(c.x + c.z * 3.0, c.y, 2.0, cave.global_position.y + 4.0))
 
 
 ## Sonsuz mod: oyuncunun önünü üret, gerisini sil (kare başına en fazla 1 parça).
@@ -67,6 +94,7 @@ func stream(z: float) -> void:
 		_build_chunk(_built)
 		_built += 1
 		_build_cabins()
+		_build_forks_and_caves()
 	var behind := chunk_index(z - 180.0)
 	for i in _chunk_nodes.keys():
 		if i < behind:
@@ -76,6 +104,15 @@ func stream(z: float) -> void:
 			_chunk_nodes.erase(i)
 			_obstacles[i] = [] as Array[Vector4]
 			_trees[i] = [] as Array[Vector2]
+
+
+## Grafik ayarı: mevcut parçaların görüş mesafesini günceller.
+func set_view(terrain_view: float, prop_view: float) -> void:
+	TERRAIN_VIEW = terrain_view
+	PROP_VIEW = prop_view
+	for c in get_children():
+		if c is GeometryInstance3D:
+			(c as GeometryInstance3D).visibility_range_end = terrain_view if c.name.begins_with("Terrain") else prop_view
 
 
 func _own(i: int, n: Node) -> void:
@@ -300,6 +337,10 @@ func _build_props(i: int, zs: float, origin: Vector3) -> void:
 		if terrain.near_kicker(x, z) or _near_cabin(x, z):
 			continue
 		var p := clampf(terrain.forest(x, z) * 1.35 + absf(lx) / 150.0 - 0.45 + forest_bias, 0.0, 0.95)
+		if terrain.in_fork(z):
+			if absf(lx) < 9.0:
+				continue  # Sırtın üstü açık
+			p = clampf(p + (0.3 if lx > 0.0 else -0.35), 0.0, 0.95)
 		if roll_p > p:
 			continue
 		var y := terrain.height(x, z)

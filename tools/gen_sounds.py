@@ -221,11 +221,64 @@ def bow():
     return twang + swish
 
 
+def _note(f, dur, kind="pad"):
+    a = t(dur)
+    if kind == "pad":
+        x = np.sin(2 * np.pi * f * a) + 0.4 * np.sin(2 * np.pi * f * 2.003 * a) + 0.25 * np.sin(2 * np.pi * f * 0.5 * a)
+        return x * env(len(a), dur * 0.35, dur * 0.45, 1.5)
+    if kind == "pluck":
+        x = np.sin(2 * np.pi * f * a) + 0.3 * np.sin(2 * np.pi * f * 3 * a)
+        return x * decay(len(a), 0.35)
+    if kind == "bass":
+        x = np.sign(np.sin(2 * np.pi * f * a)) * 0.4 + np.sin(2 * np.pi * f * a)
+        return lp(x, 600) * env(len(a), 0.01, 0.1)
+    return np.zeros(len(a))
+
+
+def _mix(track, start, x, gain):
+    i = int(round(start * SR))
+    j = min(len(track), i + len(x))
+    track[i:j] += x[: j - i] * gain
+
+
+def music_calm():
+    # Am - F - C - G, yavaş pad + hafif arp (32 sn döngü)
+    bpm_len = 32.0
+    tr = np.zeros(int(SR * bpm_len))
+    chords = [[220.0, 261.6, 329.6], [174.6, 220.0, 261.6], [130.8, 196.0, 261.6], [196.0, 246.9, 293.7]]
+    for ci, ch in enumerate(chords):
+        st = ci * 8.0
+        for f in ch:
+            _mix(tr, st, _note(f, 8.6), 0.22)
+        for k in range(16):
+            f = ch[k % 3] * 2
+            _mix(tr, st + k * 0.5, _note(f, 0.9, "pluck"), 0.10)
+    tr = lp(tr, 3000)
+    return loopable(np.concatenate([tr, tr[: int(SR * 0.25)]]))
+
+
+def music_chase():
+    # Dm hızlı nabız: bas + gerilim pad (16 sn döngü)
+    dur = 16.0
+    tr = np.zeros(int(SR * dur))
+    roots = [73.4, 73.4, 87.3, 65.4]
+    for bi, r in enumerate(roots):
+        st = bi * 4.0
+        for k in range(16):
+            _mix(tr, st + k * 0.25, _note(r, 0.22, "bass"), 0.5)
+        for f in (r * 4, r * 4 * 1.189, r * 6):
+            _mix(tr, st, _note(f, 4.3), 0.12)
+        for k in range(8):
+            _mix(tr, st + k * 0.5 + 0.25, hp(noise(0.05), 5000) * decay(int(round(SR * 0.05)), 0.01), 0.25)
+    return loopable(np.concatenate([tr, tr[: int(SR * 0.25)]]))
+
+
 SOUNDS = {
     "wind": wind, "slide": slide, "fire": fire,
     "coin": coin, "pickup": pickup, "jump": jump, "land": land, "crash": crash,
     "howl": howl, "bite": bite, "roar": roar, "dig": dig, "chop": chop,
     "ignite": ignite, "buy": buy, "click": click, "eat": eat, "shot": shot, "bow": bow,
+    "music_calm": music_calm, "music_chase": music_chase,
 }
 
 if __name__ == "__main__":

@@ -22,6 +22,8 @@ var quests: QuestTracker
 var interior: CabinInterior
 var _inside_cabin: Cabin
 var progress: Progress
+var _sun: DirectionalLight3D
+var _music_t := 0.0
 var ghost: Ghost
 var level: Dictionary
 
@@ -134,6 +136,8 @@ func _ready() -> void:
 	interior.name = "Interior"
 	add_child(interior)
 	hud.enter_cabin_requested.connect(enter_cabin)
+	hud.settings_changed.connect(_apply_graphics)
+	_apply_graphics()
 	hud.cabin_ui.player = player
 	hud.cabin_ui.quests = quests
 	hud.cabin_ui.map_text = _map_text
@@ -149,6 +153,7 @@ func _ready() -> void:
 	# Menüdeyken zaman, hava ve çığ durur
 	for n: Node in [weather, avalanche, day_night]:
 		n.process_mode = Node.PROCESS_MODE_DISABLED
+	Sfx.set_music("calm")
 	if GameSession.show_menu:
 		state = State.MENU
 		player.controls_enabled = false
@@ -167,6 +172,30 @@ func _ready() -> void:
 		add_child(load("res://tests/menu_test.gd").new())
 	if "--shots2" in OS.get_cmdline_user_args():
 		add_child(load("res://tests/shots.gd").new())
+
+
+## Grafik ayarı: gölge, kenar yumuşatma, görüş mesafesi.
+func _apply_graphics() -> void:
+	var g := Profile.graphics
+	_sun.shadow_enabled = g > 0
+	get_viewport().msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][g]
+	world.set_view([300.0, 520.0, 700.0][g], [220.0, 360.0, 480.0][g])
+	_sun.directional_shadow_max_distance = [40.0, 70.0, 110.0][g]
+
+
+## Müzik: tehlikede takip müziği, değilse sakin.
+func _update_music(delta: float) -> void:
+	_music_t -= delta
+	if _music_t > 0.0:
+		return
+	_music_t = 0.5
+	var danger := avalanche.active or (yeti != null and yeti.active and yeti.distance < 60.0)
+	if not danger:
+		for a in wildlife.animals:
+			if is_instance_valid(a) and a.state == "chase" and a.position.distance_to(player.physics.pos) < 35.0:
+				danger = true
+				break
+	Sfx.set_music("chase" if danger else "calm")
 
 
 func _begin() -> void:
@@ -262,6 +291,14 @@ func _map_text() -> String:
 			lines.append("Uyarı: %d m ileride çığ bölgesi" % int(t - z))
 	if weather.interval > 0.0:
 		lines.append("Fırtına: %s" % ("şu an sürüyor" if weather.storming else "yaklaşık %d sn sonra" % int(maxf(0.0, weather._timer))))
+	for c in terrain.caves:
+		if c.y > z and c.y < z + 1500.0:
+			lines.append("Mağara: %d m ileride (%s duvarda), hazine var" % [int(c.y - z), "sol" if c.z > 0.0 else "sağ"])
+			break
+	for f in terrain.forks:
+		if f.x > z and f.x < z + 1500.0:
+			lines.append("Yol ayrımı: %d m ileride (solda riskli, sağda güvenli)" % int(f.x - z))
+			break
 	lines.append("Saat: %s" % day_night.clock_text())
 	return "\n".join(lines)
 
@@ -280,6 +317,7 @@ func _physics_process(delta: float) -> void:
 		return
 	run_time += delta
 	hud.set_time(run_time)
+	_update_music(delta)
 	Animal.night = day_night.night_factor()
 	world.stream(player.physics.pos.z)
 	_check_cabins()
@@ -477,6 +515,7 @@ func _setup_environment() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 70.0
 	add_child(sun)
+	_sun = sun
 	day_night = DayNight.new()
 	day_night.name = "DayNight"
 	add_child(day_night)

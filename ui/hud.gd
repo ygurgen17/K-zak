@@ -8,6 +8,7 @@ signal level_requested(index: int)
 signal start_requested(index: int)
 signal enter_cabin_requested
 signal endless_requested
+signal settings_changed
 
 var touch: TouchControls
 
@@ -59,6 +60,7 @@ var _hint: Label
 var _hint_tween: Tween
 var _hints_btn: Button
 var _vibrate_btn: Button
+var _set_btns := {}
 var _pause_levels: Array[Button] = []
 var _market_paused_game := false
 var _from_menu := false
@@ -183,6 +185,8 @@ func _process(_delta: float) -> void:
 			match _player.rest_state():
 				"cabin":
 					_rest_label.text = "Kulübede: güvenli, hızlı dinlenme ve ısınma"
+				"cave":
+					_rest_label.text = "Mağarada: rüzgârsız, güvenli, iyi dinlenme"
 				"fire":
 					_rest_label.text = "Ateş başında: hızlı dinlenme"
 				"pit":
@@ -614,14 +618,26 @@ func _build() -> void:
 	(_pause_panel.get_meta("box") as VBoxContainer).add_child(levels_row)
 	_end_panel = _panel("", "", [])
 
-	_settings_panel = _panel("Ayarlar", "", [["Ses: Açık", _toggle_sound], ["Titreşim: Açık", _toggle_vibrate], ["İpuçları: Açık", _toggle_hints], ["Geri", _close_settings]])
-	var sbtns: Array[Button] = []
-	for c in (_settings_panel.get_meta("box") as VBoxContainer).get_children():
-		if c is Button:
-			sbtns.append(c)
-	_sound_btn = sbtns[0]
-	_vibrate_btn = sbtns[1]
-	_hints_btn = sbtns[2]
+	_settings_panel = _panel("Ayarlar", "", [])
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 10)
+	(_settings_panel.get_meta("box") as VBoxContainer).add_child(grid)
+	for entry: Array in [["sound", _toggle_sound], ["music", func() -> void: _setting("music")],
+			["vibrate", _toggle_vibrate], ["hints", _toggle_hints],
+			["tilt", func() -> void: _setting("tilt")], ["invert", func() -> void: _setting("invert")],
+			["size", func() -> void: _setting("size")], ["hand", func() -> void: _setting("hand")],
+			["gfx", func() -> void: _setting("gfx")], ["back", _close_settings]]:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(300, 54)
+		b.add_theme_font_size_override("font_size", 20)
+		b.pressed.connect(entry[1])
+		grid.add_child(b)
+		_set_btns[entry[0]] = b
+	_sound_btn = _set_btns["sound"]
+	_vibrate_btn = _set_btns["vibrate"]
+	_hints_btn = _set_btns["hints"]
 	_update_sound_btn()
 
 	_build_menu()
@@ -786,6 +802,34 @@ func _update_sound_btn() -> void:
 	_sound_btn.text = "Ses: Açık" if Profile.sound_on else "Ses: Kapalı"
 	_hints_btn.text = "İpuçları: Açık" if Profile.hints_on else "İpuçları: Kapalı"
 	_vibrate_btn.text = "Titreşim: Açık" if Profile.vibrate_on else "Titreşim: Kapalı"
+	(_set_btns["music"] as Button).text = "Müzik: Açık" if Profile.music_on else "Müzik: Kapalı"
+	(_set_btns["tilt"] as Button).text = "Kontrol: Eğme" if Profile.tilt else "Kontrol: Dokunmatik"
+	(_set_btns["invert"] as Button).text = "Eğme yönü: Ters" if Profile.tilt_invert else "Eğme yönü: Normal"
+	(_set_btns["size"] as Button).text = "Butonlar: " + ["Küçük", "Normal", "Büyük"][Profile.button_size]
+	(_set_btns["hand"] as Button).text = "Düzen: Sol el" if Profile.left_handed else "Düzen: Sağ el"
+	(_set_btns["gfx"] as Button).text = "Grafik: " + ["Düşük", "Orta", "Yüksek"][Profile.graphics]
+	(_set_btns["back"] as Button).text = "Geri"
+
+
+func _setting(id: String) -> void:
+	match id:
+		"music":
+			Profile.set_music(not Profile.music_on)
+		"tilt":
+			Profile.tilt = not Profile.tilt
+		"invert":
+			Profile.tilt_invert = not Profile.tilt_invert
+		"size":
+			Profile.button_size = (Profile.button_size + 1) % 3
+		"hand":
+			Profile.left_handed = not Profile.left_handed
+		"gfx":
+			Profile.graphics = (Profile.graphics + 1) % 3
+	Profile.mark_changed()
+	Sfx.play("click", -6.0)
+	_update_sound_btn()
+	touch.queue_redraw()
+	settings_changed.emit()
 
 
 func _toggle_vibrate() -> void:

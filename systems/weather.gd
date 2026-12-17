@@ -73,7 +73,7 @@ func _physics_process(delta: float) -> void:
 
 func _build_snow() -> void:
 	_snow = CPUParticles3D.new()
-	_snow.amount = 500
+	_snow.amount = 220 if Profile.graphics == 0 else 500
 	_snow.lifetime = 2.0
 	_snow.local_coords = false
 	_snow.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX

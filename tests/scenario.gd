@@ -444,5 +444,34 @@ func _run() -> void:
 	check(yb.defeated, "Yeti boss yenildi")
 	yb.queue_free()
 
+	# 27) Kozmetik, ayarlar, müzik, mağara
+	Profile.gold = 1000
+	check(Profile.buy_cosmetic("jacket", 2) and p._jacket_mat.albedo_color.is_equal_approx(Profile.COSMETIC_COLORS["jacket"][2]), "mont rengi değişti")
+	check(Profile.has_cosmetic("jacket", 2) and Profile.gold == 940, "kozmetik satın alındı (60)")
+	Profile.graphics = 0
+	main._apply_graphics()
+	check(not main._sun.shadow_enabled and World.TERRAIN_VIEW < 400.0, "düşük grafik: gölge kapalı, kısa görüş")
+	Profile.graphics = 1
+	main._apply_graphics()
+	Profile.tilt = true
+	check(is_equal_approx(p.tilt_steer(), 0.0), "eğme: masaüstünde etkisiz")
+	Profile.tilt = false
+	Sfx.set_music("chase")
+	check(Sfx._music_want == "chase" and Sfx._music[1].stream != null, "takip müziği seçildi")
+	Sfx.set_music("calm")
+	var gc := Profile.gold
+	var cv: Vector3 = main.terrain.caves[0]
+	if p.mounted:
+		pass
+	p.place_at(Vector3(cv.x - cv.z * 2.0, 0, cv.y))
+	await _wait(0.5)
+	if p.mounted:
+		p.toggle_mount()
+	p.energy.current = 20.0
+	await _wait(1.5)
+	check(p.rest_state() == "cave", "mağarada dinleniyor")
+	check(Profile.gold >= gc + 75, "mağara hazinesi alındı")
+	check(p.energy.current > 23.0, "mağarada enerji doldu")
+
 	print("SENARYO: %d hata" % _fails)
 	get_tree().quit(1 if _fails > 0 else 0)

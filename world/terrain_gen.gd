@@ -24,6 +24,12 @@ var kickers: Array[Vector4] = []
 var _kick_buckets := {}
 ## Buz oranı artışı (Buzlu Geçit bölümü).
 var ice_bias := 0.0
+## Yol ayrımları: x = başlangıç z, y = bitiş z. Ortada sırt; +x (ekranda
+## sol) riskli yol: sık ağaç, çok altın, ek rampa. -x güvenli yol.
+var forks: Array[Vector2] = []
+## Mağaralar: x, z, yön (-1 / +1: hangi vadi duvarında)
+var caves: Array[Vector3] = []
+const FORK_RIDGE := 13.0
 
 var _noise_big := FastNoiseLite.new()
 var _noise_small := FastNoiseLite.new()
@@ -54,7 +60,39 @@ func _init(p_seed: int = 1337) -> void:
 	_noise_surface.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_noise_surface.frequency = 0.009
 	_noise_surface.fractal_octaves = 2
+	_plan_forks_and_caves()
 	_place_kickers()
+
+
+func _plan_forks_and_caves() -> void:
+	var fz := [800.0, 1580.0]
+	var cz := [480.0, 1720.0]
+	if LENGTH > 5000.0:
+		fz.clear()
+		cz.clear()
+		var z := 800.0
+		while z < LENGTH - 400.0:
+			fz.append(z)
+			cz.append(z + 900.0)
+			z += 1800.0
+	for z: float in fz:
+		forks.append(Vector2(z, z + 190.0))
+	for i in cz.size():
+		var z: float = cz[i]
+		var side := 1.0 if i % 2 == 0 else -1.0
+		caves.append(Vector3(center_x(z) + side * 106.0, z, side))
+
+
+## Yol ayrımı penceresi (0..1) ve hangi ayrımda.
+func fork_weight(z: float) -> float:
+	for f in forks:
+		if z > f.x - 30.0 and z < f.y + 30.0:
+			return smoothstep(f.x - 30.0, f.x + 10.0, z) * (1.0 - smoothstep(f.y - 10.0, f.y + 30.0, z))
+	return 0.0
+
+
+func in_fork(z: float) -> bool:
+	return fork_weight(z) > 0.05
 
 
 func _place_kickers() -> void:
@@ -63,6 +101,8 @@ func _place_kickers() -> void:
 	var z := 170.0
 	while z < LENGTH - 150.0:
 		var x := center_x(z) + rng.randf_range(-45.0, 45.0)
+		if in_fork(z) or in_fork(z + 40.0):
+			x = center_x(z) + 24.0  # Ayrımda rampa riskli yolda
 		# Her üçüncü rampa büyük: yüksek zıplama ödülleri için.
 		var big := kickers.size() % 3 == 2
 		kickers.append(Vector4(x, z, rng.randf_range(4.2, 5.0) if big else rng.randf_range(2.2, 3.4), 7.0 if big else 6.0))
@@ -97,6 +137,10 @@ func height(x: float, z: float) -> float:
 	y += _noise_small.get_noise_2d(x, z) * 0.45 * amp
 	# Vadi şekli: kenarlara doğru yükselir, en dışta dik duvarlar.
 	y += lx * lx * 0.0009
+	var fw := fork_weight(z)
+	if fw > 0.0:
+		# Ortadaki sırt yolu ikiye ayırır
+		y += FORK_RIDGE * fw * (1.0 - smoothstep(2.0, 8.0, absf(lx)))
 	var edge := HALF_WIDTH - 45.0
 	var ax := absf(lx)
 	if ax > edge:
