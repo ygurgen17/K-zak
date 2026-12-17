@@ -262,5 +262,35 @@ func _run() -> void:
 	check(wolf.state == "flee" or wolf.state == "return", "kurt ateşten kaçıyor (%s)" % wolf.state)
 	check(p.health.current >= hp_f, "ateş başında saldırı yok")
 
+	# 21) Gün-gece, fırtına, çığ
+	var h0: float = main.day_night.hour
+	main.day_night.advance(10.0)
+	check(main.day_night.night_factor() > 0.5 or h0 + 10.0 < 17.5, "saat ilerliyor (%s)" % main.day_night.clock_text())
+	p.toggle_mount()
+	if not p.mounted:
+		p.toggle_mount()
+	p.place_at(Vector3(main.terrain.center_x(1000.0), 0, 1000.0))
+	p.physics.vel = Vector3(0, 0, 12)
+	p.temperature.current = 90.0
+	await _wait(2.0)
+	var calm_drop: float = 90.0 - p.temperature.current
+	main.weather.start_storm(20.0)
+	await _wait(5.0)
+	p.temperature.current = 90.0
+	await _wait(2.0)
+	var storm_drop: float = 90.0 - p.temperature.current
+	check(storm_drop > calm_drop * 1.5, "fırtınada daha hızlı üşüyor (%.1f > %.1f)" % [storm_drop, calm_drop])
+	check(p.physics.wind.length() > 0.5, "fırtına rüzgârı itiyor")
+	main.weather._left = 0.0
+	p.health.heal(100.0)
+	p.controls_enabled = false
+	p.auto_brake = true
+	main.avalanche.trigger_now()
+	var hp_a: float = p.health.current
+	await _wait(8.0)
+	check(p.health.current <= hp_a - Avalanche.CATCH_DAMAGE + 0.1, "durunca çığ yakaladı")
+	p.controls_enabled = true
+	p.auto_brake = false
+
 	print("SENARYO: %d hata" % _fails)
 	get_tree().quit(1 if _fails > 0 else 0)

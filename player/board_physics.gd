@@ -34,6 +34,10 @@ var ground_normal := Vector3.UP
 ## Yanal kayma hızı (kar püskürtme efekti için).
 var lateral_speed := 0.0
 var braking := false
+## Üzerinde kayılan zemin türü (TerrainGen.SURF_*).
+var surface := 0
+## Rüzgâr (fırtına): yatay itiş ivmesi (m/s²).
+var wind := Vector3.ZERO
 var _last_obstacles: Array[Vector4] = []
 ## Gaz (pedal / itme) basılı mı? Oyuncu her adımdan önce ayarlar.
 var gas := false
@@ -113,10 +117,21 @@ func _step_ground(dt: float, steer: float, brake: bool, jump: bool, terrain: Ter
 	var side := n.cross(fwd).normalized()
 	var g := Vector3(0.0, -GRAVITY, 0.0)
 	vel += (g - n * g.dot(n)) * dt
+	vel += (wind - n * wind.dot(n)) * dt
 
 	var vf := vel.dot(fwd)
 	var vs := vel.dot(side)
-	var grip := edge_grip * (1.6 if brake else 1.0)
+	surface = terrain.surface(pos.x, pos.z)
+	var surf_grip := 1.0
+	var surf_fric := 1.0
+	match surface:
+		TerrainGen.SURF_ICE:
+			surf_grip = 0.3   # Buz: kenar tutmaz, kayarsın
+			surf_fric = 0.35
+		TerrainGen.SURF_POWDER:
+			surf_grip = 1.2
+			surf_fric = 3.0   # Derin kar: yavaşlatır
+	var grip := edge_grip * (1.6 if brake else 1.0) * surf_grip
 	var new_vs := vs * exp(-grip * dt)
 	# Kenar, yanal hızı tahta eksenine yönlendirir (carving). Enerji asla
 	# artmaz: yönlenen hızın %85'i korunur, kalanı karda kaybolur.
@@ -126,7 +141,7 @@ func _step_ground(dt: float, steer: float, brake: bool, jump: bool, terrain: Ter
 		vf = signf(vf) * lerpf(absf(vf), carved, carve_efficiency)
 	lateral_speed = absf(new_vs)
 
-	var decel := friction * (1.0 + fatigue) * GRAVITY * n.y + drag * vf * vf
+	var decel := friction * surf_fric * (1.0 + fatigue) * GRAVITY * n.y + drag * vf * vf
 	if brake:
 		decel += brake_decel
 	vf = move_toward(vf, 0.0, decel * dt)
@@ -154,6 +169,7 @@ func _step_ground(dt: float, steer: float, brake: bool, jump: bool, terrain: Ter
 func _step_air(dt: float, steer: float, terrain: TerrainGen, events: Array[Dictionary]) -> void:
 	air_time += dt
 	vel.y -= GRAVITY * dt
+	vel += wind * dt
 	vel -= vel * drag * vel.length() * dt
 	var spin := -steer * air_spin_rate * dt
 	heading += spin

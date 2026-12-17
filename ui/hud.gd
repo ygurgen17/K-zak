@@ -57,6 +57,8 @@ var _pause_levels: Array[Button] = []
 var _market_paused_game := false
 var _from_menu := false
 var yeti: Yeti
+var day_night: DayNight
+var avalanche: Avalanche
 
 
 func _ready() -> void:
@@ -142,7 +144,11 @@ func _process(_delta: float) -> void:
 		_mount_btn.disabled = not _player.can_mount()
 		_mount_btn.text = "BİN" if _player.can_mount() else "Tahtaya yürü"
 	_cabin_btn.visible = not _player.mounted and _player.rest_state() == "cabin"
-	if yeti and is_instance_valid(yeti) and yeti.active:
+	if avalanche and avalanche.active:
+		_yeti_label.visible = true
+		_yeti_label.text = "ÇIĞ  %d m" % int(maxf(avalanche.distance, 0.0))
+		_yeti_label.add_theme_color_override("font_color", Color(1, 0.3, 0.25) if avalanche.distance < 25.0 else Color(1, 1, 1))
+	elif yeti and is_instance_valid(yeti) and yeti.active:
 		_yeti_label.visible = true
 		_yeti_label.text = "YETİ  %d m" % int(yeti.distance)
 		_yeti_label.add_theme_color_override("font_color", Color(1, 0.3, 0.25) if yeti.distance < 30.0 else Color(1, 1, 1))
@@ -165,7 +171,8 @@ func _process(_delta: float) -> void:
 					_rest_label.text = "Çukurda: orta dinlenme   ·   Ateş yakabilirsin"
 				_:
 					_rest_label.text = "Açıkta: az dinlenme   ·   Kar kaz"
-	_info_label.text = "Rakım %d m   ·   Kalan %.2f km   ·   %02d:%02d" % [int(altitude), remaining / 1000.0, t / 60, t % 60]
+	var clock := ("Saat " + day_night.clock_text() + "   ·   ") if day_night else ""
+	_info_label.text = "%sRakım %d m   ·   Kalan %.2f km   ·   %02d:%02d" % [clock, int(altitude), remaining / 1000.0, t / 60, t % 60]
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -500,7 +507,7 @@ func _build() -> void:
 	_hint.anchor_right = 0.5
 	_hint.offset_left = -300
 	_hint.offset_right = 300
-	_hint.offset_top = 82
+	_hint.offset_top = 118
 	_hint.modulate.a = 0.0
 	_game_root.add_child(_hint)
 

@@ -15,13 +15,16 @@ var hud: Hud
 var pickups: Pickups
 var wildlife: Wildlife
 var yeti: Yeti
+var day_night: DayNight
+var weather: Weather
+var avalanche: Avalanche
 var level: Dictionary
 
 
 func _ready() -> void:
 	level = GameSession.level()
 	terrain = TerrainGen.new(level["seed"])
-	_setup_environment(level["dusk"], level["night"])
+	_setup_environment()
 
 	hud = Hud.new()
 	hud.restart_requested.connect(_restart)
@@ -47,6 +50,10 @@ func _ready() -> void:
 	add_child(player)
 	player.setup(terrain, world)
 	player.level_cold = level["cold"]
+	player.day_night = day_night
+	var trail := SnowTrail.new()
+	trail.player = player
+	add_child(trail)
 	player.health.died.connect(_on_died)
 
 	var start_z := -INF
@@ -79,11 +86,29 @@ func _ready() -> void:
 		yeti.setup(terrain, player, Vector3(p.x, 0, p.z - 70.0))
 		hud.yeti = yeti
 
+	weather = Weather.new()
+	weather.name = "Weather"
+	add_child(weather)
+	weather.setup(player, day_night, camera, level.get("storm_interval", 0.0), level["seed"])
+	avalanche = Avalanche.new()
+	avalanche.name = "Avalanche"
+	add_child(avalanche)
+	var av: Array[float] = []
+	for z in level.get("avalanches", []):
+		if z > player.physics.pos.z + 50.0:
+			av.append(z)
+	avalanche.setup(terrain, player, av)
+	hud.day_night = day_night
+	hud.avalanche = avalanche
+
 	camera.target = player
 	camera.snap()
 	hud.bind(player, terrain)
 	hud.hide_loading()
 
+	# Menüdeyken zaman, hava ve çığ durur
+	for n: Node in [weather, avalanche, day_night]:
+		n.process_mode = Node.PROCESS_MODE_DISABLED
 	if GameSession.show_menu:
 		state = State.MENU
 		player.controls_enabled = false
@@ -110,6 +135,9 @@ func _begin() -> void:
 	wildlife.active = true
 	if yeti:
 		yeti.active = true
+	weather.process_mode = Node.PROCESS_MODE_INHERIT
+	avalanche.process_mode = Node.PROCESS_MODE_INHERIT
+	day_night.process_mode = Node.PROCESS_MODE_INHERIT
 	EventBus.message.emit(level["name"] if not GameSession.respawn else "Kulübeden devam")
 	GameSession.respawn = false
 	EventBus.hint.emit("steer", "Sol yarıda sağa-sola sürükle: dönüş. GAZ: hızlan, FREN: yavaşla")
@@ -130,6 +158,7 @@ func _physics_process(delta: float) -> void:
 		return
 	run_time += delta
 	hud.set_time(run_time)
+	Animal.night = day_night.night_factor()
 	_check_cabins()
 	_check_hints()
 	if player.physics.pos.z >= TerrainGen.LENGTH:
@@ -243,57 +272,25 @@ func _restart() -> void:
 	get_tree().reload_current_scene()
 
 
-func _setup_environment(dusk: bool, night: bool) -> void:
+func _setup_environment() -> void:
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.32, 0.52, 0.82)
-	sky_mat.sky_horizon_color = Color(0.78, 0.86, 0.95)
-	sky_mat.ground_horizon_color = Color(0.78, 0.86, 0.95)
-	sky_mat.ground_bottom_color = Color(0.6, 0.66, 0.75)
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
-
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.8, 0.86, 0.94)
-	env.fog_density = 0.0035
 	env.fog_sky_affect = 0.25
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-30.0, 120.0, 0.0)
-	sun.light_color = Color(1.0, 0.96, 0.9)
-	sun.light_energy = 1.3
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 70.0
-	if night:
-		# Ay ışığı: soğuk mavi, karanlık, yoğun sis.
-		sky_mat.sky_top_color = Color(0.03, 0.05, 0.12)
-		sky_mat.sky_horizon_color = Color(0.18, 0.22, 0.35)
-		sky_mat.ground_horizon_color = Color(0.15, 0.18, 0.28)
-		sky_mat.ground_bottom_color = Color(0.08, 0.1, 0.16)
-		env.ambient_light_energy = 0.35
-		env.fog_light_color = Color(0.2, 0.25, 0.38)
-		env.fog_density = 0.008
-		sun.rotation_degrees = Vector3(-35.0, 140.0, 0.0)
-		sun.light_color = Color(0.6, 0.7, 1.0)
-		sun.light_energy = 0.55
-	elif dusk:
-		# Gün batımı: alçak turuncu güneş, koyu gökyüzü, yoğun sis.
-		sky_mat.sky_top_color = Color(0.16, 0.18, 0.38)
-		sky_mat.sky_horizon_color = Color(0.95, 0.58, 0.38)
-		sky_mat.ground_horizon_color = Color(0.85, 0.55, 0.45)
-		sky_mat.ground_bottom_color = Color(0.35, 0.3, 0.38)
-		env.ambient_light_energy = 0.4
-		env.fog_light_color = Color(0.62, 0.5, 0.55)
-		env.fog_density = 0.006
-		sun.rotation_degrees = Vector3(-12.0, 110.0, 0.0)
-		sun.light_color = Color(1.0, 0.62, 0.38)
-		sun.light_energy = 1.0
 	add_child(sun)
+	day_night = DayNight.new()
+	day_night.name = "DayNight"
+	add_child(day_night)
+	day_night.setup(level.get("start_hour", 10.0), sun, env, sky_mat)

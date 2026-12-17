@@ -23,6 +23,12 @@ var kickers: Array[Vector4] = []
 var _noise_big := FastNoiseLite.new()
 var _noise_small := FastNoiseLite.new()
 var _noise_forest := FastNoiseLite.new()
+var _noise_surface := FastNoiseLite.new()
+
+## Zemin türleri
+const SURF_SNOW := 0
+const SURF_ICE := 1
+const SURF_POWDER := 2
 
 
 func _init(p_seed: int = 1337) -> void:
@@ -39,6 +45,10 @@ func _init(p_seed: int = 1337) -> void:
 	_noise_forest.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_noise_forest.frequency = 0.012
 	_noise_forest.fractal_octaves = 2
+	_noise_surface.seed = p_seed + 3
+	_noise_surface.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_noise_surface.frequency = 0.009
+	_noise_surface.fractal_octaves = 2
 	_place_kickers()
 
 
@@ -92,6 +102,18 @@ func normal(x: float, z: float) -> Vector3:
 	var hd := height(x, z - E)
 	var hu := height(x, z + E)
 	return Vector3(hl - hr, 2.0 * E, hd - hu).normalized()
+
+
+## Zemin türü: buz (kaygan), derin kar (yavaş) ya da normal kar.
+func surface(x: float, z: float) -> int:
+	if z < 60.0 or z > LENGTH - 20.0:
+		return SURF_SNOW
+	var v := _noise_surface.get_noise_2d(x, z)
+	if v > 0.42:
+		return SURF_ICE
+	if v < -0.45:
+		return SURF_POWDER
+	return SURF_SNOW
 
 
 ## 0..1 arası orman yoğunluğu.

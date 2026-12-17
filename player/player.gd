@@ -43,6 +43,9 @@ var world: World
 var wildlife: Wildlife
 ## Bölümün soğuk çarpanı (gece / orman daha soğuk).
 var level_cold := 1.0
+## Gün-gece (gece daha soğuk) ve fırtına şiddeti (0..1).
+var day_night: DayNight
+var storm := 0.0
 ## false olduğunda oyuncu girdisi alınmaz (bitiş / ölüm).
 var controls_enabled := true
 ## Bitişten sonra otomatik yavaşlama.
@@ -82,6 +85,7 @@ var _work_sound_t := 0.0
 var _attack_cd := 0.0
 var _attack_anim := 0.0
 var _walk_phase := 0.0
+var _lamp: SpotLight3D
 
 
 func setup(p_terrain: TerrainGen, p_world: World) -> void:
@@ -414,6 +418,11 @@ func _physics_process(delta: float) -> void:
 		for e in events:
 			_handle_event(e)
 	_spend_energy(delta, jump and was_grounded)
+	match physics.surface:
+		TerrainGen.SURF_ICE:
+			EventBus.hint.emit("ice", "Mavi zemin buz: kenar tutmaz, kayarsın. Erken dön")
+		TerrainGen.SURF_POWDER:
+			EventBus.hint.emit("powder", "Derin kar: yavaşlatır. GAZ ver ya da çevresinden dolaş")
 	_update_visual(delta, _steer)
 
 
@@ -488,7 +497,8 @@ func _rest(delta: float) -> void:
 func _update_temperature(delta: float) -> void:
 	if health.is_dead or not controls_enabled:
 		return
-	var cold := level_cold * float(Profile.jacket_model()["cold"])
+	var night := day_night.night_factor() if day_night else 0.0
+	var cold := level_cold * float(Profile.jacket_model()["cold"]) * (1.0 + 0.5 * night) * (1.0 + 1.5 * storm)
 	if Cabin.nearest_in_range(get_tree(), physics.pos) != null and not mounted:
 		temperature.change(Cabin.WARM_PER_SEC * delta)
 	elif Campfire.nearest_in_range(get_tree(), physics.pos) != null:
@@ -642,6 +652,8 @@ func _update_visual(delta: float, steer: float) -> void:
 	else:
 		_arms.rotation.x = -0.6 if physics.braking else 0.0
 
+	if _lamp and day_night:
+		_lamp.visible = day_night.night_factor() > 0.4 or storm > 0.5
 	_spray.emitting = mounted and physics.grounded and not physics.is_crashed() \
 		and (physics.braking or physics.lateral_speed > 1.5 or spd > 14.0)
 
@@ -731,6 +743,17 @@ func _build_visual() -> void:
 	stick.height = 1.3
 	_part(_weapon_mesh, stick, wood, Vector3(0, -0.45, 0))
 	_tool.visible = false
+
+	# Kask feneri: gece ve fırtınada yanar
+	_lamp = SpotLight3D.new()
+	_lamp.light_color = Color(1.0, 0.95, 0.8)
+	_lamp.light_energy = 3.0
+	_lamp.spot_range = 28.0
+	_lamp.spot_angle = 32.0
+	_lamp.position = Vector3(0, 1.7, 0.2)
+	_lamp.rotation_degrees = Vector3(-12.0, 180.0, 0.0)
+	_lamp.visible = false
+	add_child(_lamp)
 
 	_spray = CPUParticles3D.new()
 	_spray.amount = 40

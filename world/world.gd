@@ -29,6 +29,8 @@ var _rock_mesh: Mesh
 const SNOW := Color(0.88, 0.91, 0.97)
 const SNOW_SHADE := Color(0.72, 0.79, 0.92)
 const ROCK := Color(0.42, 0.43, 0.47)
+const ICE := Color(0.55, 0.75, 0.95)
+const POWDER := Color(1.0, 1.0, 1.0)
 
 
 ## Tüm dağı üretir. İlerleme 0..1 olarak bildirilir.
@@ -188,6 +190,11 @@ func _build_chunk(i: int) -> void:
 			# Hafif mavi-gri dalgalanma karın dokusunu ve eğimi okunur kılar.
 			var tint := terrain.forest(x * 3.0, z * 3.0)
 			var c := SNOW.lerp(SNOW_SHADE, clampf(steep * 3.5 + (tint - 0.5) * 0.35, 0.0, 1.0))
+			match terrain.surface(x, z):
+				TerrainGen.SURF_ICE:
+					c = c.lerp(ICE, 0.75)
+				TerrainGen.SURF_POWDER:
+					c = c.lerp(POWDER, 0.8)
 			cols[vi] = c.lerp(ROCK, smoothstep(0.38, 0.6, steep))
 
 	var idx := PackedInt32Array()

@@ -50,4 +50,10 @@ func _run() -> void:
 		(main.hud.market.get_child(1).get_child(0).get_child(1) as ScrollContainer).scroll_vertical = 520
 		await _wait(0.5)
 		await _snap("market")
+		main.hud.market.visible = false
+		main.hud._on_market_closed()
+		main.day_night.advance(9.0)
+		main.weather.start_storm(30.0)
+		await _wait(6.0)
+		await _snap("storm")
 	get_tree().quit()

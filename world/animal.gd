@@ -24,6 +24,9 @@ const RAM_SPEED := 9.0
 
 signal died(animal: Animal)
 
+## 0..1 gece: kurt ve ayı daha uzaktan fark eder.
+static var night := 0.0
+
 var kind := Kind.WOLF
 var terrain: TerrainGen
 var world: World
@@ -144,7 +147,7 @@ func tick(delta: float, player: Player, noise_radius: float, safe_zone: bool) ->
 
 
 func _predator_brain(delta: float, to: Vector2, d: float, speed: float, fear: bool, player_down: bool) -> Vector2:
-	var aggro: float = 20.0 if ambush else stat("aggro")
+	var aggro: float = 20.0 if ambush else float(stat("aggro")) * (1.0 + 0.4 * night)
 	match state:
 		"idle":
 			if d < aggro and not player_down and not fear:

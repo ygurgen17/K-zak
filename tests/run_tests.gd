@@ -24,6 +24,7 @@ func _init() -> void:
 	test_jump_reward()
 	test_temperature()
 	test_flips()
+	test_surfaces()
 	print("\n%d test, %d hata" % [_count, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -315,3 +316,30 @@ func test_flips() -> void:
 		if bad.grounded:
 			break
 	check(_has(ev_bad, "crash"), "yarım takla (baş aşağı) iniş düşürüyor")
+
+
+func test_surfaces() -> void:
+	print("Zemin")
+	var t := _terrain()
+	var ice := Vector2.INF
+	var powder := Vector2.INF
+	for z in range(100, 2300, 7):
+		for lx in range(-60, 61, 6):
+			var x := t.center_x(z) + lx
+			var s := t.surface(x, z)
+			if s == TerrainGen.SURF_ICE and ice == Vector2.INF:
+				ice = Vector2(x, z)
+			elif s == TerrainGen.SURF_POWDER and powder == Vector2.INF:
+				powder = Vector2(x, z)
+	check(ice != Vector2.INF and powder != Vector2.INF, "pistte buz ve derin kar bölgeleri var")
+	# Aynı hızla düz yönde: derin kar yavaşlatır, buz az yavaşlatır
+	var speeds := {}
+	for name: String in ["ice", "powder"]:
+		var at: Vector2 = ice if name == "ice" else powder
+		var b := BoardPhysics.new()
+		b.reset(Vector3(at.x, t.height(at.x, at.y), at.y), 0.0)
+		b.vel = BoardPhysics._on_plane(Vector3(0, 0, 1), t.normal(at.x, at.y)) * 14.0
+		for i in 60:
+			b.step(1.0 / 120.0, 0.0, false, false, t, [])
+		speeds[name] = b.speed()
+	check(speeds["ice"] > speeds["powder"] + 0.5, "buzda hız korunur, derin karda düşer (%.1f / %.1f)" % [speeds["ice"], speeds["powder"]])
