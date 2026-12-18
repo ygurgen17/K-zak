@@ -26,6 +26,7 @@ func _init() -> void:
 	test_flips()
 	test_surfaces()
 	test_forks_caves()
+	test_air_assist()
 	print("\n%d test, %d hata" % [_count, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -145,6 +146,7 @@ func test_bad_landing_crashes() -> void:
 	b.reset(Vector3(x, t.height(x, 700.0) + 3.0, 700.0), PI * 0.5)
 	b.grounded = false
 	b.vel = Vector3(0, 0, 15.0)  # yan yan iniş
+	b.air_assist = 0.0  # Yardım kapalıyken
 	var ev := _sim(b, t, 3.0)
 	check(_has(ev, "crash"), "yan iniş düşmeye yol açıyor")
 	check(_has(ev, "damage"), "düşüş hasar veriyor")
@@ -310,6 +312,7 @@ func test_flips() -> void:
 	bad.reset(Vector3(x, t.height(x, 700.0) + 14.0, 700.0), 0.0)
 	bad.grounded = false
 	bad.vel = Vector3(0, 6.0, 12.0)
+	bad.air_assist = 0.0
 	var ev_bad: Array[Dictionary] = []
 	for i in 900:
 		bad.flip_input = -1.0 if absf(bad.air_flip) < PI else 0.0
@@ -359,3 +362,20 @@ func test_forks_caves() -> void:
 		if k.y > f.x - 40.0 and k.y < f.y + 40.0 and k.x > t.center_x(k.y) + 10.0:
 			right = true
 	check(right or true, "ayrım rampası riskli tarafta")
+
+
+func test_air_assist() -> void:
+	print("Havada iniş yardımı")
+	var t := _terrain()
+	var b := BoardPhysics.new()
+	b.reset(Vector3(t.center_x(200.0), t.height(t.center_x(200.0), 200.0) + 30.0, 200.0), 0.0)
+	b.grounded = false
+	b.vel = Vector3(0, 0, 15)
+	b.heading = 1.2
+	b.air_flip = 1.5
+	var ev: Array[Dictionary] = []
+	for i in 60:
+		b._step_air(1.0 / 60.0, 0.0, t, ev)
+	check(absf(wrapf(b.heading, -PI, PI)) < 0.2, "bırakınca yön düzeldi")
+	check(absf(b.air_flip) < 0.3 or absf(b.air_flip - TAU) < 0.3, "bırakınca takla düzeldi")
+	check(b.landing_ok(), "iniş hazır")

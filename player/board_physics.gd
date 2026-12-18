@@ -29,7 +29,7 @@ var shiver := 0.0
 var flip_input := 0.0
 var air_flip := 0.0
 var flip_rate := 4.5          ## Takla dönüş hızı (rad/s)
-var flip_limit := 0.9         ## İnişte gövde bu açıdan fazla eğikse düşülür
+var flip_limit := 1.15        ## İnişte gövde bu açıdan fazla eğikse düşülür
 ## Havada tahtayı tutma (grab)
 var grabbing := false
 var grab_time := 0.0
@@ -58,11 +58,13 @@ var jump_speed := 5.2         ## Zıplama hızı (m/s)
 var launch_gap := 0.22        ## Havalanma eşiği (m)
 var takeoff_speed := 1.2      ## Yüzeyden ayrılma hızı eşiği (m/s)
 var air_spin_rate := 4.2      ## Havada dönüş hızı (rad/s)
+var crash_impact := 20.0      ## Bu darbeden sert inişte düşülür
+var air_assist := 2.6         ## Tuş bırakılınca gövdeyi iniş açısına getirir (rad/s)
 var gas_accel := 4.0          ## Gaz ivmesi (m/s²)
 var gas_top_speed := 24.0     ## Gazın etkili olduğu üst hız (m/s)
 var crash_duration := 1.8     ## Düşüşten kalkma süresi (s)
 var turn_mult := 1.0          ## Ekipmana göre dönüş çarpanı
-var misalign_limit := 1.0     ## Bu açıdan (rad) fazla yan inişte düşülür
+var misalign_limit := 1.2     ## Bu açıdan (rad) fazla yan inişte düşülür
 
 
 func reset(p_pos: Vector3, p_heading: float) -> void:
@@ -175,9 +177,20 @@ func _step_air(dt: float, steer: float, terrain: TerrainGen, events: Array[Dicti
 	vel += wind * dt
 	vel -= vel * drag * vel.length() * dt
 	var spin := -steer * air_spin_rate * dt
+	# İniş yardımı: dönüş bırakılınca en yakın iniş yönüne (ileri/ters) hizalan
+	if absf(steer) < 0.15:
+		var hv := Vector2(vel.x, vel.z)
+		if hv.length() > 3.0:
+			var diff := wrapf(atan2(hv.x, hv.y) - heading, -PI, PI)
+			if absf(diff) > PI * 0.5:
+				diff = wrapf(diff + PI, -PI, PI)
+			spin = clampf(diff, -air_assist * dt, air_assist * dt)
 	heading += spin
 	air_spin += spin
-	air_flip += flip_input * flip_rate * dt
+	if absf(flip_input) < 0.15:
+		air_flip = move_toward(air_flip, round(air_flip / TAU) * TAU, air_assist * 1.2 * dt)
+	else:
+		air_flip += flip_input * flip_rate * dt
 	if grabbing:
 		grab_time += dt
 	pos += vel * dt
@@ -204,7 +217,7 @@ func _land(h: float, terrain: TerrainGen, events: Array[Dictionary]) -> void:
 	# Takla yarım kaldıysa (baş aşağı / yan) iniş başarısız.
 	var fr := fposmod(air_flip, TAU)
 	var flip_dev := minf(fr, TAU - fr)
-	if impact > 20.0 or misalign > misalign_limit or flip_dev > flip_limit:
+	if impact > crash_impact or misalign > misalign_limit or flip_dev > flip_limit:
 		_crash(events, "landing", 8.0 + impact)
 		return
 	# Normal zıplama ve rampalar hasar vermez; yalnızca çok sert inişler.
@@ -318,3 +331,17 @@ func _collide(obstacles: Array[Vector4], events: Array[Dictionary]) -> void:
 static func _on_plane(v: Vector3, n: Vector3) -> Vector3:
 	var p := v - n * v.dot(n)
 	return p.normalized() if p.length_squared() > 0.000001 else Vector3.FORWARD
+
+
+## Şu an inilse iniş başarılı olur mu (HUD göstergesi için).
+func landing_ok() -> bool:
+	if grounded:
+		return true
+	var fr := fposmod(air_flip, TAU)
+	if minf(fr, TAU - fr) > flip_limit * 0.85:
+		return false
+	var hv := Vector3(vel.x, 0.0, vel.z)
+	if hv.length() <= 8.0:
+		return true
+	var a := forward_flat().angle_to(hv.normalized())
+	return minf(a, PI - a) <= misalign_limit * 0.85

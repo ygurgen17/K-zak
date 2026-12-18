@@ -133,6 +133,12 @@ func _ready() -> void:
 	apply_loadout()
 	energy.current = energy.max_energy
 	Profile.changed.connect(apply_loadout)
+	EventBus.level_up.connect(func(_l: int) -> void:
+		apply_loadout()
+		health.current = health.max_health
+		health.changed.emit(health.current, health.max_health)
+		energy.current = energy.max_energy
+		energy.changed.emit(energy.current, energy.max_energy))
 	_wind = Sfx.make_loop("wind", self)
 	_wind.volume_db = -18.0
 	_wind.play()
@@ -143,7 +149,14 @@ func _ready() -> void:
 
 ## Kuşanılan model ve geliştirmeleri fiziğe ve görsele uygular.
 func apply_loadout() -> void:
-	energy.max_energy = 100.0 + 25.0 * Profile.upgrade_level("energy")
+	var old_max := health.max_health
+	health.max_health = 100.0 + Profile.bonus_health()
+	if health.current >= old_max - 0.01:
+		health.current = health.max_health
+	health.current = minf(health.current, health.max_health)
+	health.changed.emit(health.current, health.max_health)
+	health.shield = has_buff("shield")
+	energy.max_energy = 100.0 + 25.0 * Profile.upgrade_level("energy") + Profile.bonus_energy()
 	energy.current = minf(energy.current, energy.max_energy)
 	energy.changed.emit(energy.current, energy.max_energy)
 	var p := Profile.upgrade_level("power")
@@ -159,7 +172,7 @@ func apply_loadout() -> void:
 		physics.drag = 0.005 * m["drag"]
 		physics.edge_grip = 10.0 * m["grip"] * worn_grip
 		physics.turn_mult = 1.25 * m["turn"]
-		physics.misalign_limit = 0.8  # Kayaklar çaprazlanır
+		physics.misalign_limit = 1.0  # Kayaklar çaprazlanır
 		physics.jump_speed = 4.8
 		physics.brake_decel = 8.5
 	elif Profile.riding_sled():
@@ -175,9 +188,19 @@ func apply_loadout() -> void:
 		physics.drag = 0.0055 * m["drag"]
 		physics.edge_grip = 8.0 * m["grip"] * worn_grip
 		physics.turn_mult = 1.0 * m["turn"]
-		physics.misalign_limit = 1.0
+		physics.misalign_limit = 1.2
 		physics.jump_speed = 5.2
 		physics.brake_decel = 7.0
+	# Seviye ve güçlendirmeler
+	physics.jump_speed *= Profile.jump_mult() * (1.2 if has_buff("jump") else 1.0)
+	physics.crash_impact = 20.0 + 0.4 * (Profile.level - 1)
+	physics.gas_top_speed = 24.0
+	if has_buff("speed"):
+		physics.gas_accel *= 1.1
+		physics.gas_top_speed *= 1.1
+		physics.friction *= 0.9
+	if has_buff("power"):
+		physics.gas_accel *= 1.1
 	if _board:
 		var sled := Profile.riding_sled()
 		var ski := Profile.riding_ski()
@@ -243,7 +266,7 @@ func attack() -> void:
 		# Eğim boyunca nişan: ok yamaçla paralel uçar
 		var n := terrain.normal(physics.pos.x, physics.pos.z)
 		ar.dir = (BoardPhysics._on_plane(physics.forward_flat(), n) + Vector3(0, 0.04, 0)).normalized()
-		ar.damage = int(w["damage"]) + int(Profile.gloves_model()["dmg"])
+		ar.damage = attack_damage(int(w["damage"]))
 		ar.wildlife = wildlife
 		get_parent().add_child(ar)
 		ar.global_position = physics.pos + Vector3(0, 1.3, 0) + ar.dir * 0.8
@@ -259,12 +282,12 @@ func attack() -> void:
 		return
 	var hunter := wildlife.nearest_hunter(physics.pos, float(w["reach"]) + 0.5)
 	if hunter:
-		hunter.take_hit(int(w["damage"]) + int(Profile.gloves_model()["dmg"]))
+		hunter.take_hit(attack_damage(int(w["damage"])))
 		Sfx.play("chop", -2.0)
 		return
 	var target := wildlife.nearest_alive(physics.pos, w["reach"])
 	if target:
-		target.take_hit(maxi(1, int(w["damage"]) + int(Profile.gloves_model()["dmg"]) - (1 if needs.injury == "arm" else 0)), physics.pos)
+		target.take_hit(maxi(1, attack_damage(int(w["damage"])) - (1 if needs.injury == "arm" else 0)), physics.pos)
 		Sfx.play("chop", -2.0)
 
 
@@ -275,7 +298,7 @@ func knock_down(msg: String, damage: float) -> void:
 	physics.force_crash()
 	streak = 0
 	if damage > 0.0:
-		health.damage(damage * float(Profile.helmet_model()["crash"]), "collision")
+		health.damage(damage * float(Profile.helmet_model()["crash"]) * Profile.fall_resist(), "collision")
 	EventBus.player_crashed.emit("animal")
 	EventBus.message.emit(msg)
 
@@ -507,6 +530,7 @@ func _physics_process(delta: float) -> void:
 	_update_sound(delta)
 	_update_temperature(delta)
 	_update_needs(delta)
+	_tick_buffs(delta)
 	if inside:
 		# Şömine başında: hızlı ısınma, dinlenme, iyileşme
 		temperature.change(10.0 * delta)
@@ -533,14 +557,17 @@ func _physics_process(delta: float) -> void:
 		steer_in = Input.get_axis("steer_left", "steer_right")
 		if Profile.tilt:
 			steer_in += tilt_steer()
-		# Hassasiyet eğrisi: küçük hareketler yumuşak, tam basış keskin.
-		steer_in = signf(steer_in) * pow(absf(steer_in), 1.5)
+		# Hassasiyet eğrisi: yerde küçük hareketler yumuşak; havada doğrudan.
+		if physics.grounded:
+			steer_in = signf(steer_in) * pow(absf(steer_in), 1.5)
+		else:
+			steer_in = clampf(steer_in * 1.2, -1.0, 1.0)
 		brake = brake or Input.is_action_pressed("brake")
 		jump = Input.is_action_just_pressed("jump")
 		gas = Input.is_action_pressed("accelerate")
 		if jump and physics.grounded and not physics.is_crashed():
 			Sfx.play("jump", -6.0)
-	_steer = move_toward(_steer, steer_in, delta * 5.0)
+	_steer = move_toward(_steer, steer_in, delta * (5.0 if physics.grounded else 14.0))
 
 	physics.gas = gas
 	var flip := 0.0
@@ -684,6 +711,8 @@ func _update_temperature(delta: float) -> void:
 		temperature.change(Cave.WARM_PER_SEC * delta)
 	elif not mounted and SnowPit.nearest_in_range(get_tree(), physics.pos) != null:
 		temperature.change(PIT_WARM * delta)
+	elif has_buff("warm"):
+		pass
 	elif mounted:
 		temperature.change(-(COLD_BASE + physics.speed() * COLD_PER_SPEED) * cold * delta)
 	else:
@@ -704,6 +733,8 @@ func _spend_energy(delta: float, jumped: bool) -> void:
 		cost += ENERGY_GAS_PER_SEC * delta
 	if jumped:
 		cost += ENERGY_JUMP
+	if has_buff("stamina"):
+		cost = 0.0
 	cost *= 1.0 + temperature.shiver() * 0.5  # Titreyen vücut daha çok yakar
 	if needs.hunger < 20.0:
 		cost *= 1.4
@@ -719,7 +750,7 @@ func _spend_energy(delta: float, jumped: bool) -> void:
 func _handle_event(e: Dictionary) -> void:
 	match e["type"]:
 		"damage":
-			health.damage(e["amount"] * float(Profile.helmet_model()["crash"]), e["source"])
+			health.damage(e["amount"] * float(Profile.helmet_model()["crash"]) * Profile.fall_resist(), e["source"])
 		"crash":
 			streak = 0
 			_wear(6.0 if e["source"] == "obstacle" else 4.0)
@@ -763,6 +794,8 @@ func _reward_jump(height: float, speed: float, halves: int, flips := 0, grab := 
 	var gold := Shop.jump_reward(height, speed, halves, streak + 1, flips)
 	if grab:
 		gold = int(round(gold * 1.5))
+	if has_buff("gold2"):
+		gold *= 2
 	if gold <= 0:
 		return
 	streak += 1
@@ -1058,3 +1091,53 @@ static func _mat(c: Color) -> StandardMaterial3D:
 	m.albedo_color = c
 	m.roughness = 0.7
 	return m
+
+
+
+# ---------------------------------------------------------------- Seviye / güçlendirme
+
+## Silah + eldiven + seviye + GÜÇ güçlendirmesi.
+func attack_damage(base: int) -> int:
+	var d := base + int(Profile.gloves_model()["dmg"]) + Profile.bonus_damage()
+	if has_buff("power"):
+		d = int(ceil(d * 1.1)) + 1
+	return d
+
+
+var buffs := {}
+var _xp_dist := 0.0
+
+
+func has_buff(kind: String) -> bool:
+	return buffs.get(kind, 0.0) > 0.0
+
+
+func add_buff(kind: String) -> void:
+	var fresh := not has_buff(kind)
+	buffs[kind] = Buffs.DURATION
+	if fresh:
+		apply_loadout()
+	Sfx.play("pickup", -1.0, 0.1)
+	EventBus.message.emit("%s  (%d sn)" % [Buffs.KINDS[kind]["name"], int(Buffs.DURATION)])
+	EventBus.buff_picked.emit(kind)
+
+
+func _tick_buffs(delta: float) -> void:
+	if buffs.is_empty():
+		return
+	var ended := false
+	for k in buffs.keys():
+		buffs[k] -= delta
+		if buffs[k] <= 0.0:
+			buffs.erase(k)
+			ended = true
+	if ended:
+		apply_loadout()
+
+
+## HUD için: "HIZ 12 · KALKAN 4"
+func buff_text() -> String:
+	var parts: Array[String] = []
+	for k in buffs:
+		parts.append("%s %d" % [Buffs.KINDS[k]["short"], int(ceil(buffs[k]))])
+	return "  ·  ".join(parts)

@@ -14,6 +14,11 @@ var min_z := -INF
 var lazy := false
 var _pending: Array = []        # [id, x, z]
 var _pending_coins: Array = []  # [x, z]
+var _pending_buffs: Array = []  # [kind, x, z]
+var _pbi := 0
+## Güçlendirmeler: {"kind", "node", "base_y"}
+var _buffs: Array[Dictionary] = []
+const BUFF_RADIUS := 2.8
 var _pi := 0
 var _pci := 0
 var terrain: TerrainGen
@@ -73,6 +78,7 @@ func _spawn_all() -> void:
 		n += 1
 		z += rng.randf_range(spacing.x, spacing.y)
 	_spawn_coins(rng)
+	_plan_buffs(rng)
 	_materialize(INF if not lazy else 300.0)
 
 
@@ -117,6 +123,10 @@ func _materialize(up_to_z: float) -> void:
 		var e: Array = _pending[_pi]
 		_spawn(e[0], _free_spot(e[1], e[2]), e[2])
 		_pi += 1
+	while _pbi < _pending_buffs.size() and float(_pending_buffs[_pbi][2]) < up_to_z:
+		var b: Array = _pending_buffs[_pbi]
+		_spawn_buff(b[0], _free_spot(b[1], b[2]), b[2])
+		_pbi += 1
 	while _pci < _pending_coins.size() and float(_pending_coins[_pci][1]) < up_to_z:
 		var c: Array = _pending_coins[_pci]
 		if not _blocked(c[0], c[1], 1.5):
@@ -268,6 +278,23 @@ func _physics_process(delta: float) -> void:
 			node.queue_free()
 			_items.remove_at(i)
 
+	for i in range(_buffs.size() - 1, -1, -1):
+		var bf: Dictionary = _buffs[i]
+		var bn: Node3D = bf["node"]
+		if lazy and bn.position.z < p.z - 60.0:
+			bn.queue_free()
+			_buffs.remove_at(i)
+			continue
+		if absf(bn.position.z - p.z) > VIEW:
+			continue
+		bn.rotation.y = _t * 2.5
+		bn.position.y = bf["base_y"] + sin(_t * 2.5 + i) * 0.25
+		var bd := Vector2(bn.position.x - p.x, bn.position.z - p.z).length()
+		if bd < BUFF_RADIUS and absf(bn.position.y - p.y) < 4.0:
+			player.add_buff(bf["kind"])
+			bn.queue_free()
+			_buffs.remove_at(i)
+
 	for i in range(_coins.size() - 1, -1, -1):
 		var c: Dictionary = _coins[i]
 		var cn: Node3D = c["node"]
@@ -279,9 +306,14 @@ func _physics_process(delta: float) -> void:
 			continue
 		cn.rotation.y = _t * 3.0 + i
 		var cd := Vector2(cn.position.x - p.x, cn.position.z - p.z).length()
-		if cd < COIN_RADIUS and absf(cn.position.y - p.y) < 2.8:
-			Profile.add_gold(1)
-			EventBus.gold_picked.emit(1)
+		var magnet := player.has_buff("magnet")
+		if magnet and cd < 9.0:
+			cn.position = cn.position.move_toward(p + Vector3(0, 0.9, 0), 30.0 * delta)
+			cd = Vector2(cn.position.x - p.x, cn.position.z - p.z).length()
+		if cd < COIN_RADIUS and absf(cn.position.y - p.y) < (2.8 if not magnet else 6.0):
+			var amt := 2 if player.has_buff("gold2") else 1
+			Profile.add_gold(amt)
+			EventBus.gold_picked.emit(amt)
 			cn.queue_free()
 			_coins.remove_at(i)
 
@@ -295,3 +327,65 @@ static func _mat(c: Color, emission: float) -> StandardMaterial3D:
 		m.emission = c
 		m.emission_energy_multiplier = emission
 	return m
+
+
+
+func buffs_remaining() -> int:
+	return _buffs.size() + _pending_buffs.size() - _pbi
+
+
+## Test için: ilk güçlendirmenin konumu.
+func first_buff_position() -> Vector3:
+	return (_buffs[0]["node"] as Node3D).position if not _buffs.is_empty() else Vector3.ZERO
+
+
+## Güçlendirmeler: her 150–230 m'de bir, pist üzerinde.
+func _plan_buffs(rng: RandomNumberGenerator) -> void:
+	var kinds := Buffs.ids()
+	var z := 90.0
+	while z < TerrainGen.LENGTH - 40.0:
+		var x := terrain.center_x(z) + rng.randf_range(-18.0, 18.0)
+		if z > min_z:
+			_pending_buffs.append([kinds[rng.randi() % kinds.size()], x, z])
+		z += rng.randf_range(150.0, 230.0)
+
+
+func _spawn_buff(kind: String, x: float, z: float) -> void:
+	var col: Color = Buffs.KINDS[kind]["color"]
+	var root := Node3D.new()
+	var y := terrain.height(x, z) + 1.4
+	root.position = Vector3(x, y, z)
+	var gem := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 6
+	sm.rings = 3
+	gem.mesh = sm
+	gem.scale = Vector3(1.0, 1.4, 1.0)
+	gem.material_override = _mat(col, 1.4)
+	root.add_child(gem)
+	var lbl := Label3D.new()
+	lbl.text = Buffs.KINDS[kind]["short"]
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.font_size = 64
+	lbl.pixel_size = 0.008
+	lbl.outline_size = 12
+	lbl.modulate = col
+	lbl.position.y = 1.2
+	lbl.no_depth_test = false
+	root.add_child(lbl)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.75
+	tm.outer_radius = 0.9
+	tm.rings = 16
+	tm.ring_segments = 6
+	ring.mesh = tm
+	ring.rotation.x = PI * 0.5
+	ring.material_override = _mat(col, 0.8)
+	root.add_child(ring)
+	for c in root.get_children():
+		(c as GeometryInstance3D).visibility_range_end = VIEW
+	add_child(root)
+	_buffs.append({"kind": kind, "node": root, "base_y": y})

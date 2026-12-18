@@ -9,6 +9,9 @@ signal died
 @export var max_health := 100.0
 var current := 100.0
 var is_dead := false
+## Kalkan açıkken dış hasar (hayvan, avcı, çarpma, düşme) işlemez.
+var shield := false
+const SHIELDED := ["animal", "hunter", "collision", "landing", "obstacle", "injury", "tree", "rock"]
 
 
 func _ready() -> void:
@@ -17,6 +20,8 @@ func _ready() -> void:
 
 func damage(amount: float, source: String = "") -> void:
 	if is_dead or amount <= 0.0:
+		return
+	if shield and source in SHIELDED:
 		return
 	current = maxf(0.0, current - amount)
 	changed.emit(current, max_health)

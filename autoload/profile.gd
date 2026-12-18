@@ -25,6 +25,12 @@ var durability := {}
 ## Açılmış en yüksek bölüm (0 tabanlı).
 var unlocked := 0
 var best_jump := 0.0
+## Karakter seviyesi (1–20) ve mevcut seviyedeki XP.
+var level := 1
+var xp := 0
+const MAX_LEVEL := 20
+## Testler için XP kazanımını kapatır.
+var xp_enabled := true
 var best_distance := 0.0
 var hints_seen := {}
 var hints_on := true
@@ -73,6 +79,8 @@ func _defaults() -> void:
 	daily = {}
 	unlocked = 0
 	best_jump = 0.0
+	level = 1
+	xp = 0
 	hints_seen = {}
 	hints_on = true
 	sound_on = true
@@ -104,6 +112,8 @@ func _load() -> void:
 	_merge(durability, cfg.get_value("p", "durability", {}))
 	unlocked = cfg.get_value("p", "unlocked", unlocked)
 	best_jump = cfg.get_value("p", "best_jump", best_jump)
+	level = cfg.get_value("p", "level", level)
+	xp = cfg.get_value("p", "xp", xp)
 	best_distance = cfg.get_value("p", "best_distance", best_distance)
 	_merge(hints_seen, cfg.get_value("p", "hints_seen", {}))
 	hints_on = cfg.get_value("p", "hints_on", hints_on)
@@ -158,6 +168,8 @@ func save_now() -> void:
 	cfg.set_value("p", "durability", durability)
 	cfg.set_value("p", "unlocked", unlocked)
 	cfg.set_value("p", "best_jump", best_jump)
+	cfg.set_value("p", "level", level)
+	cfg.set_value("p", "xp", xp)
 	cfg.set_value("p", "best_distance", best_distance)
 	cfg.set_value("p", "hints_seen", hints_seen)
 	cfg.set_value("p", "hints_on", hints_on)
@@ -233,6 +245,69 @@ func gloves_model() -> Dictionary:
 
 func weapon_model() -> Dictionary:
 	return Shop.model(equipped["weapon"])
+
+
+# ---------------------------------------------------------------- Seviye
+
+## Bir sonraki seviye için gereken XP.
+func xp_needed(l: int = -1) -> int:
+	if l < 0:
+		l = level
+	return 80 + 40 * l
+
+
+func add_xp(amount: int) -> void:
+	if level >= MAX_LEVEL or amount <= 0 or not xp_enabled:
+		return
+	xp += amount
+	var up := false
+	while level < MAX_LEVEL and xp >= xp_needed():
+		xp -= xp_needed()
+		level += 1
+		gold += 20 * level
+		up = true
+		EventBus.level_up.emit(level)
+	if level >= MAX_LEVEL:
+		xp = 0
+	if up:
+		mark_changed()
+	else:
+		_dirty = true
+
+
+func _lv() -> int:
+	return level - 1
+
+
+## Seviye bonusları
+func bonus_health() -> float:
+	return 5.0 * _lv()
+
+
+func bonus_energy() -> float:
+	return 5.0 * _lv()
+
+
+func bonus_damage() -> int:
+	return _lv() / 4
+
+
+func jump_mult() -> float:
+	return 1.0 + 0.015 * _lv()
+
+
+## Düşme/çarpma hasarı çarpanı
+func fall_resist() -> float:
+	return 1.0 - 0.02 * _lv()
+
+
+func level_summary(l: int = -1) -> String:
+	var keep := level
+	if l > 0:
+		level = l
+	var t := "Can +%d · Enerji +%d · Saldırı +%d · Zıplama +%d%% · Düşme hasarı -%d%%" % [int(bonus_health()), int(bonus_energy()), bonus_damage(), int(round((jump_mult() - 1.0) * 100.0)), int(round((1.0 - fall_resist()) * 100.0))]
+	level = keep
+	return t
 
 
 # ---------------------------------------------------------------- Altın

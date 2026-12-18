@@ -16,6 +16,10 @@ const ACHIEVEMENTS := {
 	"marathon": {"name": "Maratoncu", "desc": "Sonsuz modda 5 km git", "gold": 200},
 	"stars_9": {"name": "Mükemmel", "desc": "Toplam 9 yıldız topla", "gold": 300},
 	"quests_5": {"name": "Dağcının dostu", "desc": "5 dağcı görevi tamamla", "gold": 150},
+	"level_10": {"name": "Tecrübeli", "desc": "10. seviyeye ulaş", "gold": 200},
+	"level_20": {"name": "Efsane", "desc": "20. seviyeye ulaş", "gold": 500},
+	"boars_5": {"name": "Domuz avcısı", "desc": "5 yaban domuzu avla", "gold": 120},
+	"buffs_20": {"name": "Güç toplayıcı", "desc": "20 güçlendirme topla", "gold": 150},
 }
 
 ## Günlük görev havuzu: id, metin, hedef, ödül
@@ -27,6 +31,9 @@ const DAILY_POOL := [
 	["fires", "%d ateş yak", 1, 60],
 	["distance", "%d m kay", 3000, 100],
 	["deer", "%d geyik/karaca avla", 1, 70],
+	["boars", "%d yaban domuzu avla", 2, 110],
+	["buffs", "%d güçlendirme topla", 3, 70],
+	["kills", "%d hayvan avla", 6, 120],
 ]
 
 ## Bölüm yıldız hedefleri: süre (sn), koşuda kazanılan altın
@@ -35,6 +42,7 @@ const STAR_GOALS := [[170.0, 150], [190.0, 200], [200.0, 200], [190.0, 220], [21
 ## Bu koşuda kazanılan altın (yıldız için)
 var run_gold := 0
 var _last_z := 0.0
+var _xp_dist := 0.0
 var player: Player
 
 
@@ -42,6 +50,14 @@ func _ready() -> void:
 	_ensure_daily()
 	EventBus.animal_killed.connect(func(n: String, g: int) -> void:
 		run_gold += g
+		Profile.add_xp(12 + g / 2)
+		if n != "Avcı":
+			_daily("kills")
+		if n == "Yaban domuzu":
+			_stat("boars")
+			_daily("boars")
+			if int(Profile.stats.get("boars", 0)) >= 5:
+				unlock("boars_5")
 		if n == "Kurt":
 			_stat("wolves")
 			_daily("wolves")
@@ -52,6 +68,7 @@ func _ready() -> void:
 			_daily("deer"))
 	EventBus.jump_rewarded.connect(func(g: int, h: float, info: String) -> void:
 		run_gold += g
+		Profile.add_xp(3 + g / 3)
 		_daily("jumps")
 		if h >= 7.0:
 			unlock("jump_7")
@@ -64,6 +81,17 @@ func _ready() -> void:
 	EventBus.fire_lit.connect(func(_p: Vector3) -> void:
 		_stat("fires")
 		_daily("fires"))
+	EventBus.buff_picked.connect(func(_k: String) -> void:
+		Profile.add_xp(5)
+		_stat("buffs")
+		_daily("buffs")
+		if int(Profile.stats.get("buffs", 0)) >= 20:
+			unlock("buffs_20"))
+	EventBus.level_up.connect(func(l: int) -> void:
+		if l >= 10:
+			unlock("level_10")
+		if l >= 20:
+			unlock("level_20"))
 	Profile.changed.connect(func() -> void:
 		if Profile.gold >= 2000:
 			unlock("rich"))
@@ -78,6 +106,10 @@ func _physics_process(_d: float) -> void:
 	_last_z = player.physics.pos.z
 	if dz > 0.0 and dz < 5.0:
 		_daily("distance", dz)
+		_xp_dist += dz
+		if _xp_dist >= 100.0:
+			_xp_dist -= 100.0
+			Profile.add_xp(4)
 
 
 # ---------------------------------------------------------------- Başarımlar

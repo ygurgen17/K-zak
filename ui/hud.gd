@@ -39,6 +39,9 @@ var _trick_tween: Tween
 var _level_label: Label
 var _gold_label: Label
 var _needs_label: Label
+var _xp_label: Label
+var _buff_label: Label
+var _land_label: Label
 var _bag_label: Label
 var _melt_btn: Button
 var _tea_btn: Button
@@ -90,6 +93,11 @@ func _ready() -> void:
 		_show_trick("+%d altın\n%s avlandı" % [gold, n], Color(1.0, 0.85, 0.3))
 		Sfx.play("coin", -2.0))
 	EventBus.hint.connect(_on_hint)
+	EventBus.level_up.connect(func(l: int) -> void:
+		_show_trick("SEVİYE %d!\n+%d altın" % [l, 20 * l], Color(0.5, 0.9, 1.0))
+		_show_toast(Profile.level_summary())
+		Sfx.play("buy", -1.0)
+		Sfx.vibrate(120))
 	EventBus.checkpoint_reached.connect(func(i: int) -> void: _show_toast("Kontrol noktası: Kulübe %d" % (i + 1)))
 
 
@@ -161,6 +169,13 @@ func _process(_delta: float) -> void:
 	var heat := not _player.mounted and _player.near_heat()
 	_melt_btn.visible = heat and Profile.owned.get("canteen", false)
 	_tea_btn.visible = heat and Profile.owned.get("thermos", false)
+	_buff_label.text = _player.buff_text()
+	var airborne := _player.mounted and not p.grounded and p.air_time > 0.25
+	_land_label.visible = airborne
+	if airborne:
+		var ok := p.landing_ok()
+		_land_label.text = "İNİŞ HAZIR" if ok else "DÜZELT!"
+		_land_label.add_theme_color_override("font_color", Color(0.4, 1.0, 0.5) if ok else Color(1.0, 0.35, 0.3))
 	var nd := _player.needs
 	_needs_label.text = "AÇLIK %d  ·  SU %d  ·  UYKU %d%s" % [int(nd.hunger), int(nd.thirst), int(nd.sleep), ("\n" + NeedsComponent.injury_name(nd.injury)) if nd.injury != "" else ""]
 	_needs_label.add_theme_color_override("font_color", Color(1, 0.5, 0.4) if (nd.hunger < 25 or nd.thirst < 25 or nd.sleep < 25 or nd.injury != "") else Color(0.85, 0.9, 1.0))
@@ -270,7 +285,9 @@ func _on_market_closed() -> void:
 func _refresh_gold() -> void:
 	_gold_label.text = "ALTIN  %d" % Profile.gold
 	if _menu_gold:
-		_menu_gold.text = "Altın: %d     ·     En yüksek zıplama: %.1f m" % [Profile.gold, Profile.best_jump]
+		_menu_gold.text = "Altın: %d     ·     Seviye %d     ·     En yüksek zıplama: %.1f m" % [Profile.gold, Profile.level, Profile.best_jump]
+	if _xp_label:
+		_xp_label.text = ("SEVİYE %d  ·  %d/%d XP" % [Profile.level, Profile.xp, Profile.xp_needed()]) if Profile.level < Profile.MAX_LEVEL else "SEVİYE %d  (MAKS)" % Profile.level
 
 
 func _on_temp_changed(current: float, maximum: float) -> void:
@@ -434,8 +451,27 @@ func _build() -> void:
 	_gold_label = _label("ALTIN  0", 18)
 	_gold_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
 	hp_v.add_child(_gold_label)
+	_xp_label = _label("", 16)
+	_xp_label.add_theme_color_override("font_color", Color(0.7, 0.9, 1.0))
+	hp_v.add_child(_xp_label)
 	_needs_label = _label("", 16)
 	hp_v.add_child(_needs_label)
+	_buff_label = _label("", 24)
+	_buff_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_buff_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_buff_label.offset_left = -300
+	_buff_label.offset_right = 300
+	_buff_label.offset_top = 84
+	_buff_label.add_theme_color_override("font_color", Color(0.5, 1.0, 0.8))
+	_game_root.add_child(_buff_label)
+	_land_label = _label("", 30)
+	_land_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_land_label.set_anchors_preset(Control.PRESET_CENTER)
+	_land_label.offset_left = -200
+	_land_label.offset_right = 200
+	_land_label.offset_top = 70
+	_land_label.offset_bottom = 115
+	_game_root.add_child(_land_label)
 
 	# Envanter: dokununca kullan
 	var slots := HBoxContainer.new()

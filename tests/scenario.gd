@@ -40,6 +40,7 @@ func _run() -> void:
 		if a.begins_with("--shots="):
 			shots = a.split("=")[1]
 
+	Profile.xp_enabled = false  # Seviye ödülleri altın kontrollerini bozmasın
 	# 1) Hareket halindeyken inilemez
 	await _wait(3.0)
 	p.toggle_mount()
@@ -472,6 +473,46 @@ func _run() -> void:
 	check(p.rest_state() == "cave", "mağarada dinleniyor")
 	check(Profile.gold >= gc + 75, "mağara hazinesi alındı")
 	check(p.energy.current > 23.0, "mağarada enerji doldu")
+
+	# 28) Seviye, güçlendirme, görevler
+	Profile.xp_enabled = true
+	Profile.level = 1
+	Profile.xp = 0
+	var g7 := Profile.gold
+	Profile.add_xp(Profile.xp_needed())
+	check(Profile.level == 2 and Profile.gold == g7 + 40, "seviye atladı, ödül verildi")
+	Profile.add_xp(100000)
+	check(Profile.level == Profile.MAX_LEVEL and Profile.xp == 0, "en fazla 20. seviye")
+	check(is_equal_approx(Profile.bonus_health(), 95.0) and Profile.bonus_damage() == 4, "20. seviye: +95 can, +4 saldırı")
+	check(Profile.jump_mult() > 1.25 and Profile.fall_resist() < 0.65, "zıplama arttı, düşme hasarı azaldı")
+	Profile.level = 1
+	Profile.xp = 0
+	Profile.add_xp(100000)
+	await _wait(0.2)
+	check(p.health.max_health >= 195.0, "20. seviyede can 195")
+	check(p.attack_damage(1) >= 5, "seviyeyle saldırı arttı")
+	Profile.level = 1
+	Profile.xp = 0
+	Profile.mark_changed()
+	await _wait(0.2)
+	var jb7 := p.physics.jump_speed
+	p.add_buff("jump")
+	check(p.physics.jump_speed > jb7 * 1.15, "zıplama güçlendirmesi")
+	p.add_buff("shield")
+	var hp07 := p.health.current
+	p.health.damage(20.0, "animal")
+	check(is_equal_approx(p.health.current, hp07), "kalkan hasarı engelledi")
+	p.add_buff("speed")
+	check(p.buff_text().contains("HIZ"), "HUD güçlendirme yazısı")
+	p.buffs = {"speed": 0.05, "jump": 0.05, "shield": 0.05}
+	await _wait(0.3)
+	check(p.buffs.is_empty() and is_equal_approx(p.physics.jump_speed, jb7) and not p.health.shield, "güçlendirmeler bitti")
+	check(main.pickups.buffs_remaining() > 3, "yolda güçlendirmeler var")
+	main.quests.accept({"id": "boar", "text": "x", "need": 2, "reward": 140, "progress": 0})
+	EventBus.animal_killed.emit("Yaban domuzu", 10)
+	EventBus.trick_landed.emit("Öne takla")
+	check(int(main.quests.active["progress"]) == 1, "domuz görevi ilerledi")
+	main.quests.active = {}
 
 	print("SENARYO: %d hata" % _fails)
 	get_tree().quit(1 if _fails > 0 else 0)

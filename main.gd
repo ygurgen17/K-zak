@@ -364,6 +364,7 @@ func _on_finished() -> void:
 	EventBus.run_finished.emit(run_time)
 	var reward := 100 * (GameSession.level_index + 1)
 	Profile.add_gold(reward)
+	Profile.add_xp(80 * (GameSession.level_index + 1))
 	var stars := progress.finish_level(GameSession.level_index, run_time)
 	var ghost_rec := ghost != null and ghost.finish(run_time)
 	Profile.unlock_level(GameSession.level_index + 1)
@@ -389,6 +390,7 @@ func _endless_tick() -> void:
 	if z >= _next_milestone:
 		var bonus := 25 + int(_next_milestone / 500.0) * 5
 		Profile.add_gold(bonus)
+		Profile.add_xp(30)
 		EventBus.message.emit("%d m! +%d altın" % [int(_next_milestone), bonus])
 		Sfx.play("coin", -2.0)
 		_next_milestone += 500.0
