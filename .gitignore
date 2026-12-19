@@ -4,6 +4,3 @@ build/
 *.import.tmp
 .DS_Store
 
-# İmza anahtarları asla depoya girmez
-*.keystore
-*.jks
