@@ -23,18 +23,25 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Godot önbelleği
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-dl
+          key: godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_RELEASE }}
+
       - name: Godot ve export şablonlarını kur
         run: |
           V="${GODOT_VERSION}-${GODOT_RELEASE}"
-          cd "$RUNNER_TEMP"
-          wget -q "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_linux.x86_64.zip"
-          wget -q "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
-          unzip -q "Godot_v${V}_linux.x86_64.zip"
+          mkdir -p ~/godot-dl
+          cd ~/godot-dl
+          [ -f "Godot_v${V}_linux.x86_64.zip" ] || wget -q "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_linux.x86_64.zip"
+          [ -f "Godot_v${V}_export_templates.tpz" ] || wget -q "https://github.com/godotengine/godot/releases/download/${V}/Godot_v${V}_export_templates.tpz"
+          unzip -qo "Godot_v${V}_linux.x86_64.zip"
           sudo mv "Godot_v${V}_linux.x86_64" /usr/local/bin/godot
           TPL="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_RELEASE}"
           mkdir -p "$TPL"
-          unzip -q "Godot_v${V}_export_templates.tpz" -d tpl
-          mv tpl/templates/* "$TPL/"
+          unzip -qo "Godot_v${V}_export_templates.tpz" -d "$RUNNER_TEMP/tpl"
+          mv "$RUNNER_TEMP"/tpl/templates/* "$TPL/"
           godot --headless --version
 
       - name: Android SDK yolunu ayarla

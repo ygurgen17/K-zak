@@ -72,7 +72,7 @@ func _spawn_all() -> void:
 			id = ItemDB.LIGHTER
 		elif roll < 0.55:
 			id = ItemDB.WOOD
-		var x := terrain.center_x(z) + rng.randf_range(-30.0, 30.0)
+		var x := terrain.center_x(z) + rng.randf_range(-30.0, 30.0) * TerrainGen.spread
 		if z > min_z:
 			_pending.append([id, x, z])
 		n += 1
@@ -98,11 +98,13 @@ func _spawn_coins(rng: RandomNumberGenerator) -> void:
 	_coin_mat.emission_energy_multiplier = 0.35
 	var z := 40.0
 	while z < TerrainGen.LENGTH - 20.0:
-		var x0 := terrain.center_x(z) + rng.randf_range(-28.0, 28.0)
+		var x0 := terrain.center_x(z) + rng.randf_range(-28.0, 28.0) * TerrainGen.spread
 		var drift := rng.randf_range(-0.35, 0.35)
 		for k in rng.randi_range(4, 6):
 			var cz := z + k * 3.2
 			var cx := x0 + drift * k * 3.2
+			if TerrainGen.journey:
+				cx = terrain.center_x(cz) + (x0 - terrain.center_x(z)) + drift * k * 1.0
 			if cz < min_z or terrain.near_kicker(cx, cz):
 				continue
 			_pending_coins.append([cx, cz])
@@ -344,7 +346,7 @@ func _plan_buffs(rng: RandomNumberGenerator) -> void:
 	var kinds := Buffs.ids()
 	var z := 90.0
 	while z < TerrainGen.LENGTH - 40.0:
-		var x := terrain.center_x(z) + rng.randf_range(-18.0, 18.0)
+		var x := terrain.center_x(z) + rng.randf_range(-18.0, 18.0) * maxf(TerrainGen.spread, 0.35)
 		if z > min_z:
 			_pending_buffs.append([kinds[rng.randi() % kinds.size()], x, z])
 		z += rng.randf_range(150.0, 230.0)

@@ -16,6 +16,8 @@ const ACHIEVEMENTS := {
 	"marathon": {"name": "Maratoncu", "desc": "Sonsuz modda 5 km git", "gold": 200},
 	"stars_9": {"name": "Mükemmel", "desc": "Toplam 9 yıldız topla", "gold": 300},
 	"quests_5": {"name": "Dağcının dostu", "desc": "5 dağcı görevi tamamla", "gold": 150},
+	"boss": {"name": "Boss avcısı", "desc": "Kurt Lideri ya da Dev Ayı'yı yen", "gold": 250},
+	"journey": {"name": "Köye vardın", "desc": "Yolculuğun 3 bölümünü bitir", "gold": 300},
 	"level_10": {"name": "Tecrübeli", "desc": "10. seviyeye ulaş", "gold": 200},
 	"level_20": {"name": "Efsane", "desc": "20. seviyeye ulaş", "gold": 500},
 	"boars_5": {"name": "Domuz avcısı", "desc": "5 yaban domuzu avla", "gold": 120},
@@ -53,6 +55,8 @@ func _ready() -> void:
 		Profile.add_xp(12 + g / 2)
 		if n != "Avcı":
 			_daily("kills")
+		if n == "KURT LİDERİ" or n == "DEV AYI":
+			unlock("boss")
 		if n == "Yaban domuzu":
 			_stat("boars")
 			_daily("boars")

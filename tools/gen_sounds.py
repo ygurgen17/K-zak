@@ -273,15 +273,34 @@ def music_chase():
     return loopable(np.concatenate([tr, tr[: int(SR * 0.25)]]))
 
 
+def bark():
+    # İki kısa havlama
+    out = np.zeros(int(SR * 0.55))
+    for st in (0.0, 0.26):
+        a = t(0.16)
+        f = 520 - 900 * a
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        x = np.sin(ph) + 0.5 * np.sin(2 * ph) + 0.3 * np.sin(3 * ph)
+        x = x + bp(noise(0.16), 600, 2500) * 0.5
+        x = x * env(len(a), 0.008, 0.12)
+        i = int(SR * st)
+        out[i:i + len(x)] += x
+    return out
+
+
 SOUNDS = {
     "wind": wind, "slide": slide, "fire": fire,
     "coin": coin, "pickup": pickup, "jump": jump, "land": land, "crash": crash,
     "howl": howl, "bite": bite, "roar": roar, "dig": dig, "chop": chop,
     "ignite": ignite, "buy": buy, "click": click, "eat": eat, "shot": shot, "bow": bow,
-    "music_calm": music_calm, "music_chase": music_chase,
+    "music_calm": music_calm, "music_chase": music_chase, "bark": bark,
 }
 
 if __name__ == "__main__":
+    import sys
+    only = sys.argv[1:]
     for name, fn in SOUNDS.items():
+        if only and name not in only:
+            continue
         save(name, fn())
         print("ok", name)

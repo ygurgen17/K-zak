@@ -8,6 +8,7 @@ signal level_requested(index: int)
 signal start_requested(index: int)
 signal enter_cabin_requested
 signal endless_requested
+signal journey_requested(index: int, time_trial: bool)
 signal settings_changed
 
 var touch: TouchControls
@@ -148,6 +149,10 @@ func show_end(title: String, body: String, buttons: Array) -> void:
 
 
 func _process(_delta: float) -> void:
+	if _restore_armed > 0.0:
+		_restore_armed -= _delta
+		if _restore_armed <= 0.0:
+			_update_sound_btn()
 	if _player == null:
 		return
 	var p := _player.physics
@@ -639,7 +644,9 @@ func _build() -> void:
 	_game_root.add_child(pause_btn)
 
 	var pause_buttons: Array = [["Devam et", func() -> void: _set_paused(false)], ["Market", open_market],
-		["Ayarlar", _open_settings], ["Yeniden başla", _restart]]
+		["Ayarlar", _open_settings], ["Yetenekler", func() -> void:
+			_info_from_pause = true
+			open_skills()], ["Yeniden başla", _restart]]
 	_pause_panel = _panel("Duraklatıldı", "", pause_buttons)
 	var levels_row := HBoxContainer.new()
 	levels_row.add_theme_constant_override("separation", 10)
@@ -656,7 +663,7 @@ func _build() -> void:
 
 	_settings_panel = _panel("Ayarlar", "", [])
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 10)
 	(_settings_panel.get_meta("box") as VBoxContainer).add_child(grid)
@@ -664,10 +671,11 @@ func _build() -> void:
 			["vibrate", _toggle_vibrate], ["hints", _toggle_hints],
 			["tilt", func() -> void: _setting("tilt")], ["invert", func() -> void: _setting("invert")],
 			["size", func() -> void: _setting("size")], ["hand", func() -> void: _setting("hand")],
-			["gfx", func() -> void: _setting("gfx")], ["back", _close_settings]]:
+			["gfx", func() -> void: _setting("gfx")], ["hard", func() -> void: _setting("hard")], ["help", _open_help], ["backup", _backup], ["restore", _restore],
+			["back", _close_settings]]:
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(300, 54)
-		b.add_theme_font_size_override("font_size", 20)
+		b.custom_minimum_size = Vector2(290, 54)
+		b.add_theme_font_size_override("font_size", 18)
 		b.pressed.connect(entry[1])
 		grid.add_child(b)
 		_set_btns[entry[0]] = b
@@ -680,7 +688,12 @@ func _build() -> void:
 
 	info_panel = InfoPanel.new()
 	add_child(info_panel)
-	info_panel.closed.connect(func() -> void: _menu.visible = true)
+	info_panel.closed.connect(func() -> void:
+		if _info_from_pause:
+			_info_from_pause = false
+			_pause_panel.visible = true
+		else:
+			_menu.visible = true)
 
 	cabin_ui = CabinUI.new()
 	add_child(cabin_ui)
@@ -744,6 +757,74 @@ func _toggle_hints() -> void:
 	Profile.set_hints(not Profile.hints_on)
 	Sfx.play("click", -6.0)
 	_update_sound_btn()
+
+
+var _info_from_pause := false
+
+
+func _open_help() -> void:
+	Sfx.play("click", -6.0)
+	_settings_panel.visible = false
+	if not _from_menu:
+		_info_from_pause = true
+	_from_menu = false
+	info_panel.open("Nasıl oynanır", func(p: InfoPanel) -> void:
+		p.row("Sürüş", "Sol yarıda sürükle: dön. GAZ hızlandırır (enerji harcar), FREN yavaşlatır. Yokuşta gaz ver.")
+		p.row("Zıplama ve hareketler", "ZIPLA ya da rampa. Havada çubuk sağ-sol: dönüş, yukarı-aşağı: takla. Bırakınca iniş açısına gelirsin. 'İNİŞ HAZIR' yeşilken in.")
+		p.row("Kombo", "Aynı zıplamada dönüş + takla + grab: KOMBO. 5 sn içinde art arda hareket: ZİNCİR çarpanı.")
+		p.row("Hayatta kalma", "Enerji, sıcaklık, açlık, susuzluk, uyku. Dur, in: KAZ (çukur) → ODUN → ATEŞ YAK. Kulübeler güvenli.")
+		p.row("Hayvanlar", "VUR ile saldır. Kurt ve domuz kovalar, ayı güçlüdür. Gece avı +%50 altın. Boss'lar: Kurt Lideri, Dev Ayı.")
+		p.row("İlerleme", "Seviye atla, Yetenekler'den puan harca. Yoldaki parlayan güçlendirmeleri topla. Yolculuk modunu dene.")
+		p.row("Yedek", "Ayarlar → Yedek kodunu kopyala. Telefon değişince 'Yedekten yükle' ile geri al."))
+
+
+func open_skills() -> void:
+	Sfx.play("click", -6.0)
+	_menu.visible = false
+	_pause_panel.visible = false
+	info_panel.open("Yetenekler", func(p: InfoPanel) -> void:
+		p.row("Seviye %d  ·  Harcanabilir puan: %d" % [Profile.level, Profile.skill_points()], "Her seviye atlayışta 1 puan. Dal başına en fazla %d." % Profile.SKILL_MAX)
+		for id: String in Profile.SKILLS:
+			var sk: Dictionary = Profile.SKILLS[id]
+			var r := Profile.skill(id)
+			var bar := "●".repeat(r) + "○".repeat(Profile.SKILL_MAX - r)
+			var sid := id
+			p.row("%s   %s" % [sk["name"], bar], sk["desc"], "+1" if r < Profile.SKILL_MAX else "Tamam",
+				Profile.skill_points() > 0 and r < Profile.SKILL_MAX, func() -> void:
+					if Profile.add_skill(sid):
+						Sfx.play("buy", -4.0))
+		p.row("Puanları sıfırla", "Tüm puanlar geri gelir.", "%d altın" % Profile.SKILL_RESET_PRICE, Profile.gold >= Profile.SKILL_RESET_PRICE, func() -> void:
+			Profile.reset_skills()))
+
+
+func _open_journey() -> void:
+	Sfx.play("click", -6.0)
+	_menu.visible = false
+	info_panel.open("Yolculuk: Zirveden köye", func(p: InfoPanel) -> void:
+		p.row("Uzun rota, 3 bölüm", "Düz koridor yol, dönemeçler, yokuşlar, devrik ağaçlar. Süreye karşı: sadece yol ve madalyalar. Hayatta kalma: hayvanlar, soğuk, açlık.")
+		for i in GameSession.JOURNEY.size():
+			var j: Dictionary = GameSession.JOURNEY[i]
+			var open: bool = i == 0 or Profile.journey_done.get(str(i - 1), false)
+			var bt: float = Profile.journey_best.get("j%dt" % i, 0.0)
+			var bs: float = Profile.journey_best.get("j%ds" % i, 0.0)
+			var medal := ""
+			if bt > 0.0:
+				medal = "  ·  " + ["", "Bronz", "Gümüş", "Altın"][Main.journey_medal(bt, j["medals"])]
+			var idx := i
+			p.row(j["name"] + ("" if open else "  (kilitli)"), "Süre rekoru: %s%s" % [_fmt_time(bt), medal], "Süreye karşı", open,
+				func() -> void:
+					info_panel.visible = false
+					journey_requested.emit(idx, true))
+			p.row("", "Hayatta kalma rekoru: %s" % _fmt_time(bs), "Hayatta kalma", open,
+				func() -> void:
+					info_panel.visible = false
+					journey_requested.emit(idx, false)))
+
+
+static func _fmt_time(t: float) -> String:
+	if t <= 0.0:
+		return "—"
+	return "%02d:%02d" % [int(t) / 60, int(t) % 60]
 
 
 func _open_daily() -> void:
@@ -820,6 +901,19 @@ func _build_menu() -> void:
 	row2.alignment = BoxContainer.ALIGNMENT_CENTER
 	row2.add_theme_constant_override("separation", 12)
 	v.add_child(row2)
+	var jb := _make_button("YOLCULUK", _open_journey)
+	jb.custom_minimum_size = Vector2(260, 58)
+	var skb := _make_button("Yetenekler", open_skills)
+	skb.custom_minimum_size = Vector2(260, 58)
+	skb.add_theme_color_override("font_color", Color(0.7, 0.9, 1.0))
+	jb.add_theme_color_override("font_color", Color(0.6, 1.0, 0.75))
+	var row0 := HBoxContainer.new()
+	row0.alignment = BoxContainer.ALIGNMENT_CENTER
+	row0.add_theme_constant_override("separation", 12)
+	row0.add_child(jb)
+	row0.add_child(skb)
+	v.add_child(row0)
+	v.move_child(row0, row.get_index())
 	var db := _make_button("Günlük görevler", _open_daily)
 	db.custom_minimum_size = Vector2(260, 58)
 	row2.add_child(db)
@@ -845,6 +939,43 @@ func _update_sound_btn() -> void:
 	(_set_btns["hand"] as Button).text = "Düzen: Sol el" if Profile.left_handed else "Düzen: Sağ el"
 	(_set_btns["gfx"] as Button).text = "Grafik: " + ["Düşük", "Orta", "Yüksek"][Profile.graphics]
 	(_set_btns["back"] as Button).text = "Geri"
+	(_set_btns["backup"] as Button).text = "Yedek kodunu kopyala"
+	(_set_btns["hard"] as Button).text = "Zor mod: Açık (x2 altın)" if Profile.hard else "Zor mod: Kapalı"
+	(_set_btns["help"] as Button).text = "Nasıl oynanır"
+	(_set_btns["restore"] as Button).text = "Yedekten yükle: tekrar bas!" if _restore_armed > 0.0 else "Yedekten yükle (panodan)"
+
+
+var _restore_armed := 0.0
+signal restored
+
+
+## İlerlemeyi koda çevirip panoya kopyalar.
+func _backup() -> void:
+	Profile.save_now()
+	DisplayServer.clipboard_set(Profile.export_code())
+	Sfx.play("click", -6.0)
+	EventBus.message.emit("Yedek kodu kopyalandı. Not defterine veya kendine mesaj olarak kaydet.")
+
+
+## Panodaki kodu yükler (yanlışlıkla basılmasın diye iki kez basılır).
+func _restore() -> void:
+	Sfx.play("click", -6.0)
+	var code := DisplayServer.clipboard_get()
+	if not code.strip_edges().begins_with(Profile.CODE_PREFIX):
+		EventBus.message.emit("Panoda yedek kodu yok. Önce kodu kopyala.")
+		return
+	if _restore_armed <= 0.0:
+		_restore_armed = 3.0
+		_update_sound_btn()
+		EventBus.message.emit("Mevcut ilerlemenin yerine yedek yüklenecek. Onaylamak için tekrar bas.")
+		return
+	_restore_armed = 0.0
+	if Profile.import_code(code):
+		EventBus.message.emit("Yedek yüklendi")
+		restored.emit()
+	else:
+		EventBus.message.emit("Kod bozuk, yüklenemedi")
+	_update_sound_btn()
 
 
 func _setting(id: String) -> void:
@@ -861,6 +992,9 @@ func _setting(id: String) -> void:
 			Profile.left_handed = not Profile.left_handed
 		"gfx":
 			Profile.graphics = (Profile.graphics + 1) % 3
+		"hard":
+			Profile.hard = not Profile.hard
+			EventBus.message.emit("Zor mod bir sonraki bölümde etkin" if Profile.hard else "Zor mod kapandı")
 	Profile.mark_changed()
 	Sfx.play("click", -6.0)
 	_update_sound_btn()

@@ -35,7 +35,7 @@ func setup(p_terrain: TerrainGen, p_world: World, p_player: Player, p_pickups: P
 	var z := 220.0 if level["wolf_spacing"] < 5000.0 else INF
 	while z < TerrainGen.LENGTH - 100.0:
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
-		var cx := terrain.center_x(z) + side * rng.randf_range(18.0, 40.0)
+		var cx := terrain.center_x(z) + side * rng.randf_range(18.0, 40.0) * TerrainGen.spread
 		for i in rng.randi_range(2, 3):
 			_queue(Animal.Kind.WOLF, Vector3(cx + rng.randf_range(-4, 4), 0, z + rng.randf_range(-5, 5)), false)
 		z += level["wolf_spacing"] * rng.randf_range(0.8, 1.2)
@@ -43,13 +43,13 @@ func setup(p_terrain: TerrainGen, p_world: World, p_player: Player, p_pickups: P
 	z = 450.0 if level["bear_spacing"] < 5000.0 else INF
 	while z < TerrainGen.LENGTH - 100.0:
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
-		_queue(Animal.Kind.BEAR, Vector3(terrain.center_x(z) + side * rng.randf_range(15.0, 35.0), 0, z), false)
+		_queue(Animal.Kind.BEAR, Vector3(terrain.center_x(z) + side * rng.randf_range(15.0, 35.0) * TerrainGen.spread, 0, z), false)
 		z += level["bear_spacing"] * rng.randf_range(0.8, 1.2)
 
 	z = 140.0
 	while z < TerrainGen.LENGTH - 100.0:
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
-		var cx := terrain.center_x(z) + side * rng.randf_range(10.0, 30.0)
+		var cx := terrain.center_x(z) + side * rng.randf_range(10.0, 30.0) * TerrainGen.spread
 		for i in rng.randi_range(3, 5):
 			_queue(Animal.Kind.DEER, Vector3(cx + rng.randf_range(-6, 6), 0, z + rng.randf_range(-6, 6)), false)
 		z += level["deer_spacing"] * rng.randf_range(0.8, 1.2)
@@ -63,7 +63,7 @@ func setup(p_terrain: TerrainGen, p_world: World, p_player: Player, p_pickups: P
 		z = 200.0 + rng.randf_range(0.0, sp * 0.5)
 		while z < TerrainGen.LENGTH - 100.0:
 			var side := -1.0 if rng.randf() < 0.5 else 1.0
-			var cx := terrain.center_x(z) + side * rng.randf_range(8.0, 30.0)
+			var cx := terrain.center_x(z) + side * rng.randf_range(8.0, 30.0) * TerrainGen.spread
 			if spec[0] == Animal.Kind.EAGLE:
 				cx = terrain.center_x(z)
 			for i in int(spec[2]):
@@ -74,7 +74,7 @@ func setup(p_terrain: TerrainGen, p_world: World, p_player: Player, p_pickups: P
 		z = 250.0
 		while z < TerrainGen.LENGTH - 100.0:
 			var side := -1.0 if rng.randf() < 0.5 else 1.0
-			var at := Vector3(terrain.center_x(z) + side * rng.randf_range(16.0, 26.0), 0, z)
+			var at := Vector3(terrain.center_x(z) + side * rng.randf_range(16.0, 26.0) * TerrainGen.spread, 0, z)
 			at.y = terrain.height(at.x, at.z)
 			var h := Hunter.new()
 			h.setup(terrain, at, hunters.size() + 31)
@@ -105,7 +105,7 @@ func _place_ambushes(rng: RandomNumberGenerator) -> void:
 	var z := 160.0
 	while z < TerrainGen.LENGTH - 80.0:
 		var side := -1.0 if rng.randf() < 0.5 else 1.0
-		var x := terrain.center_x(z) + side * rng.randf_range(9.0, 16.0)
+		var x := terrain.center_x(z) + side * rng.randf_range(9.0, 16.0) * TerrainGen.spread
 		for i in rng.randi_range(2, 3):
 			_queue(Animal.Kind.WOLF, Vector3(x + rng.randf_range(-2, 2), 0, z + rng.randf_range(-3, 3)), true)
 		z += rng.randf_range(130.0, 200.0)
@@ -164,7 +164,10 @@ func _on_hunter_died(h: Hunter) -> void:
 
 
 func _on_died(a: Animal) -> void:
-	var gold: int = a.stat("gold")
+	var night_bonus := 1.5 if Animal.night > 0.5 else 1.0
+	var gold: int = int(round(a.gold_value() * (1.0 + 0.1 * Profile.skill("hunter")) * night_bonus))
+	if night_bonus > 1.0:
+		EventBus.message.emit("Gece avı: +%50 altın")
 	Profile.add_gold(gold)
 	for i in int(a.stat("meat")):
 		pickups.spawn_drop(ItemDB.MEAT, a.position + Vector3(i * 0.8, 0, 0))

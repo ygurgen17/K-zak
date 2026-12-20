@@ -2,7 +2,7 @@ extends Node
 ## Ses yöneticisi. Tek seferlik sesler için oynatıcı havuzu,
 ## döngüler için hazır akışlar sağlar. Oyun olaylarını dinleyip ses çalar.
 
-const LOOPS := ["wind", "slide", "fire", "music_calm", "music_chase"]
+const LOOPS := ["wind", "slide", "fire", "music_calm", "music_chase", "bark"]
 const NAMES := ["wind", "slide", "fire", "coin", "pickup", "jump", "land", "crash", "howl",
 	"bite", "roar", "dig", "chop", "ignite", "buy", "click", "eat", "shot", "bow", "music_calm", "music_chase"]
 

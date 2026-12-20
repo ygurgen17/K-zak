@@ -15,6 +15,19 @@ func _wait(s: float) -> void:
 
 func _run() -> void:
 	await _wait(0.5)
+	if "--shotjourney" in OS.get_cmdline_user_args():
+		var pl: Player = main.player
+		var t: TerrainGen = main.terrain
+		var lg: Vector4 = main.world.logs[0]
+		var z0 := lg.y - 22.0
+		pl.place_at(Vector3(t.center_x(z0), 0, z0))
+		pl.physics.heading = atan(t._center_slope(z0))
+		pl.physics.vel = Vector3(0, 0, 0.1)
+		main.camera.snap()
+		await _wait(1.2)
+		await _snap("journey_log")
+		get_tree().quit()
+		return
 	if "--shotcabin" in OS.get_cmdline_user_args():
 		var pl: Player = main.player
 		var cab: Cabin = main.world.cabins[0]

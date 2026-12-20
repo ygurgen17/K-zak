@@ -75,6 +75,7 @@ const TOOLS := {
 	"shovel": {"name": "Kürek", "price": 0, "desc": "Kar kaz: çukursuz ateş yanmaz."},
 	"canteen": {"name": "Matara", "price": 100, "desc": "Ateşte kar eritip su yap (3 yudum)."},
 	"thermos": {"name": "Termos", "price": 150, "desc": "Ateşte sudan sıcak çay demle: susuzluk ve ısınma."},
+	"dog": {"name": "Köpek: Karabaş", "price": 600, "desc": "Yanında koşar, tehlikeyi havlayarak haber verir, eşya bulur, saldırana ısırır. (Yolculuk 1'i bitirince bedava)"},
 }
 
 const UPGRADES := {

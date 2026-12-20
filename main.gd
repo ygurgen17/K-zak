@@ -1,3 +1,4 @@
+class_name Main
 extends Node3D
 ## Oyunun giriş noktası: dünyayı kurar, oyuncu/kamera/arayüzü bağlar,
 ## ana menüyü, kontrol noktalarını ve koşu durumunu yönetir.
@@ -25,12 +26,17 @@ var progress: Progress
 var _sun: DirectionalLight3D
 var _music_t := 0.0
 var ghost: Ghost
+var dog: Dog
+var events: RandomEvents
 var level: Dictionary
 
 
 func _ready() -> void:
 	level = GameSession.level()
 	TerrainGen.LENGTH = level.get("length", 2400.0)
+	TerrainGen.journey = level.get("journey", false)
+	TerrainGen.road = level.get("road", 9.0)
+	TerrainGen.spread = 0.3 if TerrainGen.journey else 1.0
 	terrain = TerrainGen.new(level["seed"])
 	terrain.ice_bias = level.get("ice_bias", 0.0)
 	_setup_environment()
@@ -40,6 +46,7 @@ func _ready() -> void:
 	hud.level_requested.connect(_go_to_level)
 	hud.start_requested.connect(_on_menu_start)
 	hud.endless_requested.connect(start_endless)
+	hud.journey_requested.connect(start_journey)
 	add_child(hud)
 	hud.set_level_name(level["name"])
 
@@ -53,6 +60,7 @@ func _ready() -> void:
 	world.terrain = terrain
 	world.forest_bias = level["forest_bias"]
 	world.streaming = level.get("endless", false)
+	world.level = level
 	add_child(world)
 	await world.generate_all(hud.set_loading)
 
@@ -61,6 +69,9 @@ func _ready() -> void:
 	add_child(player)
 	player.setup(terrain, world)
 	player.level_cold = level["cold"]
+	player.survival = level.get("survival", true)
+	if level.get("journey", false):
+		player.energy_mult = 0.3 if not player.survival else 0.5
 	player.day_night = day_night
 	var trail := SnowTrail.new()
 	trail.player = player
@@ -78,7 +89,7 @@ func _ready() -> void:
 	pickups = Pickups.new()
 	pickups.name = "Pickups"
 	add_child(pickups)
-	pickups.spacing = level["pickup_spacing"]
+	pickups.spacing = level["pickup_spacing"] * (1.4 if Profile.hard else 1.0)
 	pickups.lazy = level.get("endless", false)
 	pickups.min_z = start_z + 10.0
 	pickups.setup(terrain, world, player)
@@ -89,6 +100,8 @@ func _ready() -> void:
 	add_child(wildlife)
 	wildlife.setup(terrain, world, player, pickups, level)
 	player.wildlife = wildlife
+	_spawn_dog()
+	_spawn_bosses()
 
 	if level["yeti"]:
 		yeti = Yeti.new()
@@ -131,12 +144,25 @@ func _ready() -> void:
 		ghost = Ghost.new()
 		ghost.name = "Ghost"
 		add_child(ghost)
-		ghost.setup(player, str(GameSession.level_index))
+		ghost.setup(player, GameSession.run_key())
+	events = RandomEvents.new()
+	events.name = "Events"
+	events.player = player
+	events.wildlife = wildlife
+	events.world = world
+	events.terrain = terrain
+	events.pickups = pickups
+	events.day_night = day_night
+	events.survival = level.get("survival", true)
+	events.active = not ("--scenario" in OS.get_cmdline_user_args() or "--yetitest" in OS.get_cmdline_user_args() or "--menutest" in OS.get_cmdline_user_args())
+	add_child(events)
+	EventBus.player_landed.connect(_landing_fx)
 	interior = CabinInterior.new()
 	interior.name = "Interior"
 	add_child(interior)
 	hud.enter_cabin_requested.connect(enter_cabin)
 	hud.settings_changed.connect(_apply_graphics)
+	hud.restored.connect(_to_menu)
 	_apply_graphics()
 	hud.cabin_ui.player = player
 	hud.cabin_ui.quests = quests
@@ -210,6 +236,8 @@ func _begin() -> void:
 	EventBus.message.emit(level["name"] if not GameSession.respawn else "Kulübeden devam")
 	GameSession.respawn = false
 	EventBus.hint.emit("steer", "Sol yarıda sağa-sola sürükle: dönüş. GAZ: hızlan, FREN: yavaşla")
+	if level.get("journey", false):
+		EventBus.hint.emit("journey", "Yolculuk: yol aşağı değil ileri gidiyor. Yokuşta GAZ ver, tabelalı virajlarda FREN yap, devrik ağaçların üstünden ZIPLA")
 	if level["yeti"]:
 		EventBus.hint.emit("yeti", "Yeti peşinde! Hızını koru, kulübeler güvenli")
 
@@ -305,7 +333,7 @@ func _map_text() -> String:
 
 func _on_menu_start(index: int) -> void:
 	GameSession.show_menu = false
-	if index != GameSession.level_index or GameSession.endless:
+	if index != GameSession.level_index or GameSession.endless or GameSession.journey:
 		GameSession.endless = false
 		_go_to_level(index)
 		return
@@ -355,6 +383,9 @@ func _check_hints() -> void:
 
 
 func _on_finished() -> void:
+	if level.get("journey", false):
+		_finish_journey()
+		return
 	state = State.ENDED
 	player.controls_enabled = false
 	player.auto_brake = true
@@ -456,13 +487,17 @@ func _next_level() -> void:
 		"thirst": maxf(player.needs.thirst, 40.0),
 		"sleep": maxf(player.needs.sleep, 40.0),
 	}
-	GameSession.level_index += 1
+	if GameSession.journey:
+		GameSession.journey_index += 1
+	else:
+		GameSession.level_index += 1
 	get_tree().paused = false
 	get_tree().reload_current_scene()
 
 
 func _to_menu() -> void:
 	GameSession.reset_run()
+	GameSession.journey = false
 	GameSession.show_menu = true
 	GameSession.endless = false
 	get_tree().paused = false
@@ -476,12 +511,14 @@ func start_endless() -> void:
 	GameSession.reset_run()
 	GameSession.show_menu = false
 	GameSession.endless = true
+	GameSession.journey = false
 	get_tree().paused = false
 	get_tree().reload_current_scene()
 
 
 func _go_to_level(index: int) -> void:
 	GameSession.endless = false
+	GameSession.journey = false
 	if index > Profile.unlocked:
 		EventBus.message.emit("Bu bölüm kilitli")
 		return
@@ -522,3 +559,126 @@ func _setup_environment() -> void:
 	day_night.name = "DayNight"
 	add_child(day_night)
 	day_night.setup(level.get("start_hour", 10.0), sun, env, sky_mat)
+
+
+# ---------------------------------------------------------------- Yolculuk
+
+func start_journey(index: int, time_trial: bool) -> void:
+	if index > 0 and not Profile.journey_done.get(str(index - 1), false):
+		EventBus.message.emit("Önce önceki yolculuk bölümünü bitir")
+		return
+	GameSession.reset_run()
+	GameSession.show_menu = false
+	GameSession.endless = false
+	GameSession.journey = true
+	GameSession.journey_index = index
+	GameSession.time_trial = time_trial
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+## Madalya: 3 altın, 2 gümüş, 1 bronz, 0 yok.
+static func journey_medal(time_s: float, medals: Array) -> int:
+	for m in 3:
+		if time_s <= float(medals[m]):
+			return 3 - m
+	return 0
+
+
+const MEDAL_NAMES := ["Madalya yok", "BRONZ", "GÜMÜŞ", "ALTIN"]
+
+
+func _finish_journey() -> void:
+	state = State.ENDED
+	player.controls_enabled = false
+	player.auto_brake = true
+	wildlife.active = false
+	EventBus.run_finished.emit(run_time)
+	var idx := GameSession.journey_index
+	var key := GameSession.run_key()
+	var first: bool = not Profile.journey_done.get(str(idx), false)
+	Profile.journey_done[str(idx)] = true
+	var prev: float = Profile.journey_best.get(key, 0.0)
+	var rec := prev <= 0.0 or run_time < prev
+	if rec:
+		Profile.journey_best[key] = run_time
+	var medals: Array = level["medals"]
+	var medal := journey_medal(run_time, medals)
+	var reward := 120 * (idx + 1) + (60 * medal if GameSession.time_trial else 0) + (150 if first else 0)
+	var got_dog: bool = idx == 0 and not Profile.owned.get("dog", false)
+	if got_dog:
+		Profile.owned["dog"] = true
+	Profile.add_gold(reward)
+	Profile.add_xp(90 * (idx + 1))
+	if ghost:
+		ghost.finish(run_time)
+	Profile.mark_changed()
+	Sfx.play("buy", -2.0)
+	var t := int(run_time)
+	var body := "Süre %02d:%02d%s   ·   Ödül +%d altın" % [t / 60, t % 60, "  (YENİ REKOR)" if rec else "", reward]
+	if got_dog:
+		body += "\nYolda bir köpek sana katıldı: KARABAŞ artık seninle!"
+	if GameSession.time_trial:
+		body += "\n%s   (Altın %d sn · Gümüş %d sn · Bronz %d sn)" % [MEDAL_NAMES[medal], int(medals[0]), int(medals[1]), int(medals[2])]
+	GameSession.checkpoint = -1
+	if GameSession.has_next():
+		var next_name: String = GameSession.JOURNEY[idx + 1]["name"]
+		hud.show_end("Bölüm tamamlandı!", body + "\nSıradaki: " + next_name, [["Yola devam", _next_level], ["Tekrar", _restart], ["Ana menü", _to_menu]])
+	else:
+		progress.unlock("journey")
+		hud.show_end("Köye ulaştın!", body + "\nYolculuk tamamlandı.", [["Tekrar", _restart], ["Market", hud.open_market], ["Ana menü", _to_menu]])
+
+
+func _spawn_dog() -> void:
+	if not Profile.owned.get("dog", false):
+		return
+	dog = Dog.new()
+	dog.name = "Dog"
+	add_child(dog)
+	dog.setup(terrain, player, wildlife)
+
+
+## Boss hayvanlar: bölüm ayarındaki "bosses" listesi [tür, z, ad, boyut, can çarpanı].
+func _spawn_bosses() -> void:
+	for b: Array in level.get("bosses", []):
+		var z: float = b[1]
+		if z < player.physics.pos.z + 80.0:
+			continue
+		var at := Vector3(terrain.center_x(z) + 6.0 * TerrainGen.spread, 0, z)
+		var a := wildlife.spawn(b[0], at)
+		a.make_boss(b[2], b[3], b[4])
+		if b[0] == Animal.Kind.WOLF:
+			for i in 2:
+				wildlife.spawn(Animal.Kind.WOLF, at + Vector3(3.0 * (i * 2 - 1), 0, -3.0))
+
+
+## İnişte kar patlaması ve sert inişte kamera sarsıntısı.
+func _landing_fx(impact: float) -> void:
+	if impact < 5.0:
+		return
+	camera.shake(clampf(impact / 40.0, 0.08, 0.4))
+	var burst := CPUParticles3D.new()
+	burst.one_shot = true
+	burst.emitting = false
+	burst.amount = int(clampf(impact * 2.0, 10.0, 40.0)) if Profile.graphics > 0 else 8
+	burst.lifetime = 0.8
+	burst.explosiveness = 1.0
+	burst.direction = Vector3.UP
+	burst.spread = 70.0
+	burst.initial_velocity_min = 2.0
+	burst.initial_velocity_max = 2.0 + impact * 0.25
+	burst.gravity = Vector3(0, -9.0, 0)
+	burst.scale_amount_min = 0.08
+	burst.scale_amount_max = 0.2
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1, 1)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.95, 0.97, 1.0)
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	qm.material = mat
+	burst.mesh = qm
+	burst.position = player.physics.pos + Vector3(0, 0.2, 0)
+	add_child(burst)
+	burst.emitting = true
+	get_tree().create_timer(1.2).timeout.connect(burst.queue_free)

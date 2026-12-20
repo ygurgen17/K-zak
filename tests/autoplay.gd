@@ -82,6 +82,13 @@ func _drive(p: Player, delta: float) -> void:
 		steer = clampf(-d2 * 4.0, -1.0, 1.0)
 	_set_axis(steer)
 	var brake := b.speed() > 24.0
+	var log_ahead := false
+	if TerrainGen.journey:
+		brake = b.speed() > (13.0 if absf(terrain.turn_ahead(b.pos.z)) > 0.5 else 20.0)
+		for o in obs:
+			var ah := o.y - b.pos.z
+			if ah > 3.0 and ah < 7.0 and absf(o.x - b.pos.x) < 1.2 and o.w < b.pos.y + 1.6 and o.w > b.pos.y:
+				log_ahead = true
 	if brake:
 		Input.action_press("brake")
 	else:
@@ -97,7 +104,8 @@ func _drive(p: Player, delta: float) -> void:
 			threat = true
 		if d < 3.0:
 			close = true
-	if (threat or (main.yeti and main.yeti.distance < 60.0)) and b.speed() < 20.0:
+	var journey_gas := TerrainGen.journey and b.speed() < 17.0 and p.energy.current > 15.0
+	if journey_gas or ((threat or (main.yeti and main.yeti.distance < 60.0)) and b.speed() < 20.0):
 		Input.action_press("accelerate")
 	else:
 		Input.action_release("accelerate")
@@ -111,7 +119,7 @@ func _drive(p: Player, delta: float) -> void:
 	if p.health.current < 40.0 and p.inventory.has(ItemDB.MEDKIT):
 		p.use_item(ItemDB.MEDKIT)
 	_jump_cooldown -= delta
-	if b.grounded and b.speed() < 1.0 and _jump_cooldown <= 0.0:
+	if b.grounded and (b.speed() < 1.0 or log_ahead) and _jump_cooldown <= 0.0:
 		Input.action_press("jump")
 		_jump_cooldown = 0.5
 	else:

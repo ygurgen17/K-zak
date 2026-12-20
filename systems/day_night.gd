@@ -12,6 +12,8 @@ var env: Environment
 var sky_mat: ProceduralSkyMaterial
 ## Fırtına sisi gibi ek sis (Weather ayarlar).
 var extra_fog := 0.0
+## Olay sisi (fırtınadan bağımsız)
+var event_fog := 0.0
 
 # Saat anahtar kareleri: saat, gök üstü, ufuk, güneş rengi, güneş enerjisi, ortam, sis rengi, sis yoğunluğu, güneş açısı
 const KEYS := [
@@ -77,5 +79,5 @@ func apply() -> void:
 	sun.light_energy = lerpf(a[4], b[4], t)
 	env.ambient_light_energy = lerpf(a[5], b[5], t)
 	env.fog_light_color = (a[6] as Color).lerp(b[6], t)
-	env.fog_density = lerpf(a[7], b[7], t) + extra_fog
+	env.fog_density = lerpf(a[7], b[7], t) + extra_fog + event_fog
 	sun.rotation_degrees = Vector3(lerpf(a[8], b[8], t), 120.0 + hour * 4.0, 0.0)

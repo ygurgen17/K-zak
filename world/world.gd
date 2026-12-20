@@ -15,6 +15,10 @@ var terrain: TerrainGen
 var chunk_count := 0
 ## Bölüme göre orman yoğunluğu ayarı (+ daha sık ağaç).
 var forest_bias := 0.0
+## Bölüm ayarları (yolculukta devrik ağaç aralığı, kayalık vb.)
+var level := {}
+## Devrik ağaçlar: x, z, yarı uzunluk, yön (rad)
+var logs: Array[Vector4] = []
 ## Dağ kulübeleri (kontrol noktaları), z sırasıyla.
 var cabins: Array[Cabin] = []
 var _cabin_spots: Array[Vector3] = []
@@ -126,6 +130,10 @@ func _own(i: int, n: Node) -> void:
 ## Kulübe yerleri: pistin kenarında, sırayla sağda / solda.
 func _plan_cabins() -> void:
 	var zs: Array[float] = [650.0, 1300.0, 1950.0]
+	if TerrainGen.journey:
+		zs.clear()
+		for c in terrain.camps:
+			zs.append(c)
 	if streaming:
 		zs.clear()
 		var cz := 650.0
@@ -135,7 +143,7 @@ func _plan_cabins() -> void:
 	for i in zs.size():
 		var z: float = zs[i]
 		var side := 1.0 if i % 2 == 0 else -1.0
-		var x := terrain.center_x(z) + side * 22.0
+		var x := terrain.center_x(z) + side * (17.0 if TerrainGen.journey else 22.0)
 		_cabin_spots.append(Vector3(x, 0.0, z))
 
 
@@ -171,6 +179,11 @@ func chunk_index(z: float) -> int:
 
 
 ## Oyuncunun yakınındaki engeller (bulunduğu ve komşu parçalar).
+## Sonradan eklenen engel (düşen kaya vb.)
+func add_obstacle(o: Vector4) -> void:
+	_obstacles[chunk_index(o.y)].append(o)
+
+
 func obstacles_near(z: float) -> Array[Vector4]:
 	var out: Array[Vector4] = []
 	if chunk_count == 0:
@@ -337,6 +350,20 @@ func _build_props(i: int, zs: float, origin: Vector3) -> void:
 		if terrain.near_kicker(x, z) or _near_cabin(x, z):
 			continue
 		var p := clampf(terrain.forest(x, z) * 1.35 + absf(lx) / 150.0 - 0.45 + forest_bias, 0.0, 0.95)
+		if TerrainGen.journey:
+			if absf(lx) < TerrainGen.road - 1.0:
+				# Yolda seyrek engel; başlangıç ve kamp açık
+				if z < 60.0 or terrain.near_camp(z) or z > TerrainGen.LENGTH - 40.0:
+					continue
+				p = 0.035
+				if level.get("rocky", false):
+					roll_kind = maxf(roll_kind, 0.85)
+			elif absf(lx) < TerrainGen.road + 3.0:
+				continue  # Yol kenarı açık kalsın
+			else:
+				p = clampf(0.75 + forest_bias - (absf(lx) - TerrainGen.road) / 140.0, 0.1, 0.95)
+				if level.get("rocky", false) and roll_kind > 0.5:
+					roll_kind = 0.9
 		if terrain.in_fork(z):
 			if absf(lx) < 9.0:
 				continue  # Sırtın üstü açık
@@ -385,7 +412,10 @@ func _build_landmarks() -> void:
 	# Başlangıç tabelası
 	var start_z := 6.0
 	var sx := terrain.center_x(start_z)
-	_add_label("KIZAK\nZirve", Vector3(sx - 9.0, terrain.height(sx - 9.0, start_z) + 4.0, start_z), Color(1, 1, 1))
+	_add_label("YOLCULUK\nKöye %d m" % int(TerrainGen.LENGTH) if TerrainGen.journey else "KIZAK\nZirve", Vector3(sx - 9.0, terrain.height(sx - 9.0, start_z) + 4.0, start_z), Color(1, 1, 1))
+	if TerrainGen.journey:
+		_build_turn_signs()
+		_build_logs()
 
 	if streaming:
 		return  # Sonsuz modda bitiş kapısı ve önceden rampa direkleri yok
@@ -411,7 +441,9 @@ func _build_landmarks() -> void:
 	bm.mesh = banner
 	bm.position = Vector3(fx, terrain.height(fx, fz) + 8.5, fz)
 	add_child(bm)
-	_add_label("BİTİŞ", bm.position + Vector3(0, 0, -0.4), Color(1, 1, 1), 120)
+	_add_label("KÖY" if TerrainGen.journey else "BİTİŞ", bm.position + Vector3(0, 0, -0.4), Color(1, 1, 1), 120)
+	if TerrainGen.journey:
+		_build_village(fz)
 
 	_kicker_flags(-INF, INF, -1)
 
@@ -472,3 +504,120 @@ static func _add_parts(target: ArrayMesh, parts: Array, mat: Material) -> void:
 		st.append_from(part[0], 0, part[1])
 	st.commit(target)
 	target.surface_set_material(target.get_surface_count() - 1, mat)
+
+
+# ---------------------------------------------------------------- Yolculuk
+
+## Dönemeç tabelaları: keskin virajdan önce yön oku; çok keskinse kırmızı.
+func _build_turn_signs() -> void:
+	var z := 80.0
+	while z < TerrainGen.LENGTH - 60.0:
+		var turn := terrain.turn_ahead(z + 40.0)
+		if absf(turn) > 0.3:
+			var sharp := absf(turn) > 0.55
+			# +x ekranda sol tarafta görünür
+			var left := turn > 0.0
+			var arrow := ("◀◀◀" if sharp else "◀◀") if left else ("▶▶▶" if sharp else "▶▶")
+			var side := -1.0 if left else 1.0
+			var sx := terrain.center_x(z) + side * (TerrainGen.road + 1.5)
+			var col := Color(1.0, 0.3, 0.25) if sharp else Color(1.0, 0.85, 0.3)
+			_add_sign(Vector3(sx, terrain.height(sx, z), z), arrow + ("\nYAVAŞ" if sharp else ""), col)
+			z += 110.0
+		else:
+			z += 20.0
+
+
+func _add_sign(at: Vector3, text: String, col: Color) -> void:
+	var post := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.08
+	pm.bottom_radius = 0.08
+	pm.height = 2.6
+	pm.material = _flat_mat(Color(0.35, 0.25, 0.15))
+	post.mesh = pm
+	post.position = at + Vector3(0, 1.3, 0)
+	add_child(post)
+	var board := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(2.4, 1.2, 0.12)
+	bm.material = _flat_mat(Color(0.12, 0.12, 0.16))
+	board.mesh = bm
+	board.position = at + Vector3(0, 2.8, 0)
+	add_child(board)
+	_add_label(text, at + Vector3(0, 2.8, -0.1), col, 72)
+
+
+## Devrik ağaçlar yolu yarıya kadar kapatır: kenardan dolan ya da üstünden zıpla.
+func _build_logs() -> void:
+	var spacing: float = level.get("logs", 0.0)
+	if spacing <= 0.0:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = terrain.seed_value * 77 + 3
+	var mat := _flat_mat(Color(0.33, 0.22, 0.13))
+	var z := 160.0
+	while z < TerrainGen.LENGTH - 80.0:
+		if terrain.near_camp(z) or terrain.near_kicker(terrain.center_x(z), z):
+			z += 40.0
+			continue
+		var side := 1.0 if rng.randf() < 0.5 else -1.0
+		var half := TerrainGen.road * rng.randf_range(0.45, 0.6)
+		var cx := terrain.center_x(z) + side * (TerrainGen.road - half + 1.0)
+		var yaw := atan(terrain._center_slope(z)) + rng.randf_range(-0.2, 0.2)
+		_add_log(cx, z, half, yaw, mat)
+		z += spacing * rng.randf_range(0.7, 1.3)
+
+
+func _add_log(cx: float, z: float, half: float, yaw: float, mat: Material) -> void:
+	logs.append(Vector4(cx, z, half, yaw))
+	var dir := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.42
+	cyl.bottom_radius = 0.5
+	cyl.height = half * 2.0
+	cyl.radial_segments = 8
+	cyl.material = mat
+	var m := MeshInstance3D.new()
+	m.mesh = cyl
+	m.position = Vector3(cx, terrain.height(cx, z) + 0.45, z)
+	m.basis = Basis(Vector3.UP, yaw) * Basis(Vector3.FORWARD, PI * 0.5)
+	add_child(m)
+	# Çarpışma: kütük boyunca alçak engeller (üstünden zıplanabilir)
+	var n := int(ceil(half / 0.8))
+	for k in range(-n, n + 1):
+		var p := Vector3(cx, 0, z) + dir * (float(k) / n * half)
+		var ci := chunk_index(p.z)
+		_obstacles[ci].append(Vector4(p.x, p.z, 0.55, terrain.height(p.x, p.z) + 0.9))
+
+
+## Köy: birkaç ev ve ışık.
+func _build_village(fz: float) -> void:
+	var wall := _flat_mat(Color(0.55, 0.36, 0.22))
+	var roof := _flat_mat(Color(0.6, 0.15, 0.12))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	for i in 8:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var z := fz + 40.0 + i * 18.0
+		var x := terrain.center_x(z) + side * rng.randf_range(18.0, 30.0)
+		var y := terrain.height(x, z)
+		var body := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(7.0, 4.5, 6.0)
+		bm.material = wall
+		body.mesh = bm
+		body.position = Vector3(x, y + 2.0, z)
+		add_child(body)
+		var r := MeshInstance3D.new()
+		var pm := PrismMesh.new()
+		pm.size = Vector3(8.0, 3.0, 6.6)
+		pm.material = roof
+		r.mesh = pm
+		r.position = Vector3(x, y + 5.7, z)
+		add_child(r)
+		var light := OmniLight3D.new()
+		light.light_color = Color(1.0, 0.75, 0.4)
+		light.omni_range = 9.0
+		light.light_energy = 1.5
+		light.position = Vector3(x - side * 3.8, y + 2.0, z)
+		add_child(light)

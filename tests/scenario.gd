@@ -514,5 +514,60 @@ func _run() -> void:
 	check(int(main.quests.active["progress"]) == 1, "domuz görevi ilerledi")
 	main.quests.active = {}
 
+	# 29) Yetenek, kombo, köpek, olaylar, boss9, zor mod, yedek kodu
+	Profile.level = 6
+	Profile.skills = {"hunter": 0, "endurance": 0, "speed": 0, "acrobat": 0}
+	check(Profile.skill_points() == 5, "5 yetenek puanı")
+	check(Profile.add_skill("endurance") and Profile.add_skill("hunter") and Profile.add_skill("hunter"), "yetenek alındı")
+	await _wait(0.2)
+	check(Profile.bonus_damage() >= 2 and p.health.max_health >= 100.0 + 25.0 + 6.0 - 0.1, "yetenek etkisi: saldırı ve can")
+	var gk9 := Profile.gold
+	p._reward_jump(3.2, 15.0, 0, 0, false)
+	var plain9 := Profile.gold - gk9
+	gk9 = Profile.gold
+	p.chain = 0
+	p._t_since_trick = 99.0
+	p._reward_jump(3.2, 15.0, 2, 1, true)
+	check(Profile.gold - gk9 > plain9 * 3, "süper kombo daha çok altın")
+	var dg9 := Dog.new()
+	main.add_child(dg9)
+	dg9.setup(main.terrain, p, main.wildlife)
+	var wv9: Animal = main.wildlife.spawn(Animal.Kind.WOLF, p.physics.pos + Vector3(2.0, 0, 2.0))
+	wv9.state = "chase"
+	await _wait(3.0)
+	check(dg9.warnings >= 1, "köpek havladı")
+	dg9._fetch()
+	check(dg9.fetched == 1, "köpek eşya buldu")
+	dg9.queue_free()
+	var nb9: int = main.wildlife.animals.size()
+	main.events.trigger("wolves")
+	check(main.wildlife.animals.size() == nb9 + 3, "olay: kurt baskını")
+	var g39 := Profile.gold
+	main.events.trigger("treasure")
+	check(Profile.gold > g39, "olay: hazine")
+	main.events.trigger("fog")
+	check(main.day_night.event_fog > 0.0, "olay: sis")
+	var obs09: int = main.world.obstacles_near(p.physics.pos.z + 70.0).size()
+	main.events.trigger("rockfall")
+	await _wait(1.5)
+	check(main.world.obstacles_near(p.physics.pos.z + 70.0).size() > obs09, "olay: kaya düştü")
+	var boss9: Animal = main.wildlife.spawn(Animal.Kind.BEAR, p.physics.pos + Vector3(30, 0, 30))
+	boss9.make_boss("DEV AYI", 1.8, 4)
+	check(boss9.hp == 24 and boss9.gold_value() == 600, "dev ayı: 24 can, 600 altın")
+	while not boss9.is_dead():
+		boss9.take_hit(5, p.physics.pos)
+	await _wait(0.2)
+	check(Profile.achievements.get("boss", false), "boss9 başarımı")
+	Profile.hard = true
+	var gh9 := Profile.gold
+	Profile.add_gold(10)
+	check(Profile.gold == gh9 + 20, "zor mod: iki kat altın")
+	Profile.hard = false
+	Profile.gold = 777
+	var code9 := Profile.export_code()
+	Profile.gold = 1
+	check(Profile.import_code(code9) and Profile.gold == 777, "yedek kodu geri yüklendi")
+	check(not Profile.import_code("çöp"), "bozuk kod reddedildi")
+
 	print("SENARYO: %d hata" % _fails)
 	get_tree().quit(1 if _fails > 0 else 0)

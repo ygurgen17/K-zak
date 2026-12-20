@@ -44,6 +44,10 @@ var world: World
 var wildlife: Wildlife
 ## Bölümün soğuk çarpanı (gece / orman daha soğuk).
 var level_cold := 1.0
+## Süreye karşı yolculukta false: açlık/susuzluk/soğuk işlemez.
+var survival := true
+## Enerji harcama çarpanı (yolculukta gaz sık kullanıldığı için düşük).
+var energy_mult := 1.0
 ## Gün-gece (gece daha soğuk) ve fırtına şiddeti (0..1).
 var day_night: DayNight
 var storm := 0.0
@@ -194,7 +198,13 @@ func apply_loadout() -> void:
 	# Seviye ve güçlendirmeler
 	physics.jump_speed *= Profile.jump_mult() * (1.2 if has_buff("jump") else 1.0)
 	physics.crash_impact = 20.0 + 0.4 * (Profile.level - 1)
-	physics.gas_top_speed = 24.0
+	physics.gas_top_speed = 24.0 * (1.0 + 0.03 * Profile.skill("speed"))
+	physics.gas_accel *= 1.0 + 0.04 * Profile.skill("speed")
+	var acro := Profile.skill("acrobat")
+	physics.air_spin_rate = 4.2 * (1.0 + 0.06 * acro)
+	physics.flip_rate = 4.5 * (1.0 + 0.06 * acro)
+	physics.flip_limit = 1.15 + 0.04 * acro
+	physics.misalign_limit += 0.04 * acro
 	if has_buff("speed"):
 		physics.gas_accel *= 1.1
 		physics.gas_top_speed *= 1.1
@@ -528,9 +538,13 @@ func _physics_process(delta: float) -> void:
 	_attack_cd -= delta
 	_attack_anim -= delta
 	_update_sound(delta)
-	_update_temperature(delta)
-	_update_needs(delta)
+	if survival:
+		_update_temperature(delta)
+		_update_needs(delta)
 	_tick_buffs(delta)
+	_t_since_trick += delta
+	if _t_since_trick > 5.0 and physics.grounded:
+		chain = 0
 	if inside:
 		# Şömine başında: hızlı ısınma, dinlenme, iyileşme
 		temperature.change(10.0 * delta)
@@ -702,7 +716,7 @@ func _update_temperature(delta: float) -> void:
 	if health.is_dead or not controls_enabled:
 		return
 	var night := day_night.night_factor() if day_night else 0.0
-	var cold := level_cold * float(Profile.jacket_model()["cold"]) * float(Profile.gloves_model()["cold"]) * (1.0 + 0.5 * night) * (1.0 + 1.5 * storm)
+	var cold := level_cold * (1.0 - 0.08 * Profile.skill("endurance")) * float(Profile.jacket_model()["cold"]) * float(Profile.gloves_model()["cold"]) * (1.0 + 0.5 * night) * (1.0 + 1.5 * storm)
 	if Cabin.nearest_in_range(get_tree(), physics.pos) != null and not mounted:
 		temperature.change(Cabin.WARM_PER_SEC * delta)
 	elif Campfire.nearest_in_range(get_tree(), physics.pos) != null:
@@ -735,6 +749,7 @@ func _spend_energy(delta: float, jumped: bool) -> void:
 		cost += ENERGY_JUMP
 	if has_buff("stamina"):
 		cost = 0.0
+	cost *= energy_mult * (1.0 - 0.05 * Profile.skill("speed"))
 	cost *= 1.0 + temperature.shiver() * 0.5  # Titreyen vücut daha çok yakar
 	if needs.hunger < 20.0:
 		cost *= 1.4
@@ -794,6 +809,22 @@ func _reward_jump(height: float, speed: float, halves: int, flips := 0, grab := 
 	var gold := Shop.jump_reward(height, speed, halves, streak + 1, flips)
 	if grab:
 		gold = int(round(gold * 1.5))
+	# Kombo: aynı zıplamada dönüş + takla + grab
+	var kinds := int(halves >= 1) + int(flips > 0) + int(grab)
+	var combo_name := ""
+	if kinds >= 3:
+		gold = int(round(gold * 2.5))
+		combo_name = "SÜPER KOMBO x2.5"
+	elif kinds == 2:
+		gold = int(round(gold * 1.5))
+		combo_name = "KOMBO x1.5"
+	# Zincir: hareketli inişler 5 sn içinde art arda gelirse çarpan büyür
+	if kinds >= 1 and gold > 0:
+		chain = chain + 1 if _t_since_trick < 5.0 else 1
+		_t_since_trick = 0.0
+		if chain >= 2:
+			gold = int(round(gold * minf(1.0 + 0.25 * (chain - 1), 3.0)))
+	gold = int(round(gold * (1.0 + 0.1 * Profile.skill("acrobat"))))
 	if has_buff("gold2"):
 		gold *= 2
 	if gold <= 0:
@@ -810,6 +841,10 @@ func _reward_jump(height: float, speed: float, halves: int, flips := 0, grab := 
 		parts.append("grab")
 	if streak >= 2:
 		parts.append("seri x%d" % streak)
+	if combo_name != "":
+		parts.append(combo_name)
+	if chain >= 2 and kinds >= 1:
+		parts.append("ZİNCİR x%.2f" % minf(1.0 + 0.25 * (chain - 1), 3.0))
 	if record:
 		parts.append("REKOR")
 	EventBus.jump_rewarded.emit(gold, height, "  ·  ".join(parts))
@@ -1141,3 +1176,8 @@ func buff_text() -> String:
 	for k in buffs:
 		parts.append("%s %d" % [Buffs.KINDS[k]["short"], int(ceil(buffs[k]))])
 	return "  ·  ".join(parts)
+
+
+## Kombo zinciri
+var chain := 0
+var _t_since_trick := 99.0

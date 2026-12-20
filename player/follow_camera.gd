@@ -17,6 +17,10 @@ func _ready() -> void:
 	EventBus.player_crashed.connect(func(_s: String) -> void: _shake = 0.5)
 
 
+func shake(amount: float) -> void:
+	_shake = maxf(_shake, amount)
+
+
 func snap() -> void:
 	_dir = target.physics.forward_flat()
 	global_position = _desired(0.0)

@@ -7,6 +7,11 @@ extends RefCounted
 
 ## Zirveden bitiş çizgisine mesafe (m). Sonsuz modda çok uzun olur.
 static var LENGTH := 2400.0
+## Yolculuk modu: aşağı değil ileri giden, dönemeçli, yokuşlu koridor.
+static var journey := false
+## Koridor yarı genişliği (m) ve dağılım çarpanı (eşya/hayvan yan sapması).
+static var road := 9.0
+static var spread := 1.0
 const RUNOUT := 220.0       ## Bitişten sonraki yavaşlama düzlüğü (m)
 const HALF_WIDTH := 150.0   ## Pist merkezinden vadi duvarlarına (m)
 const START_Z := -40.0      ## Üretimin başladığı nokta (başlangıcın arkası)
@@ -42,8 +47,15 @@ const SURF_ICE := 1
 const SURF_POWDER := 2
 
 
+## Yolculuk: bölüme göre dönemeç/yokuş fazları.
+var _jp := Vector3.ZERO
+
+
 func _init(p_seed: int = 1337) -> void:
 	seed_value = p_seed
+	var pr := RandomNumberGenerator.new()
+	pr.seed = p_seed * 13 + 5
+	_jp = Vector3(pr.randf() * TAU, pr.randf() * TAU, pr.randf() * TAU)
 	_noise_big.seed = p_seed
 	_noise_big.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_noise_big.frequency = 0.006
@@ -65,6 +77,9 @@ func _init(p_seed: int = 1337) -> void:
 
 
 func _plan_forks_and_caves() -> void:
+	if journey:
+		_plan_camps()
+		return
 	var fz := [800.0, 1580.0]
 	var cz := [480.0, 1720.0]
 	if LENGTH > 5000.0:
@@ -99,8 +114,17 @@ func _place_kickers() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value * 31 + 7
 	var z := 170.0
+	if journey:
+		z = 260.0
 	while z < LENGTH - 150.0:
 		var x := center_x(z) + rng.randf_range(-45.0, 45.0)
+		if journey:
+			x = center_x(z) + rng.randf_range(-2.0, 2.0)
+			var lip := rng.randf_range(1.6, 2.6)
+			if not near_camp(z):
+				kickers.append(Vector4(x, z, lip, minf(road - 2.0, 5.0)))
+			z += rng.randf_range(260.0, 380.0)
+			continue
 		if in_fork(z) or in_fork(z + 40.0):
 			x = center_x(z) + 24.0  # Ayrımda rampa riskli yolda
 		# Her üçüncü rampa büyük: yüksek zıplama ödülleri için.
@@ -116,12 +140,21 @@ func _place_kickers() -> void:
 
 ## Pist orta hattı; dağ düz bir yokuş değil, kıvrılarak iner.
 func center_x(z: float) -> float:
+	if journey:
+		var ramp := smoothstep(0.0, 80.0, z)
+		return ramp * (45.0 * sin(z * 0.009 + _jp.x) + 20.0 * sin(z * 0.02 + _jp.y)) + (1.0 - ramp) * (45.0 * sin(_jp.x) + 20.0 * sin(_jp.y))
 	return 55.0 * sin(z * 0.0021) + 25.0 * sin(z * 0.0053 + 1.3)
 
 
 ## Ana iniş profili. Eğim yaklaşık %18 ile %42 arasında dalgalanır:
 ## dik yamaçlar ve daha yumuşak açık alanlar sırayla gelir.
 func base_y(z: float) -> float:
+	if journey:
+		# Hafif genel iniş üstünde yokuşlar ve inişler; bitişte düz köy.
+		var zj := clampf(z, 0.0, LENGTH)
+		var hills := 10.0 * sin(zj * 0.007 + _jp.z) - 10.0 * sin(_jp.z) + 3.0 * sin(zj * 0.023 + 0.5)
+		hills *= smoothstep(0.0, 120.0, zj) * (1.0 - smoothstep(LENGTH - 120.0, LENGTH, zj))
+		return -0.035 * zj + hills - 0.01 * maxf(0.0, z - LENGTH)
 	var zc := minf(z, LENGTH)
 	var y := -0.30 * zc - 40.0 * (1.0 - cos(zc * 0.003))
 	if z > LENGTH:
@@ -130,6 +163,8 @@ func base_y(z: float) -> float:
 
 
 func height(x: float, z: float) -> float:
+	if journey:
+		return _journey_height(x, z)
 	var lx := x - center_x(z)
 	var y := base_y(z)
 	var amp := smoothstep(START_Z, 70.0, z) * (1.0 - smoothstep(LENGTH, LENGTH + 80.0, z))
@@ -209,3 +244,52 @@ func _kicker_height(x: float, z: float) -> float:
 			h = -BIG_DIP_DEPTH * sin(PI * (u - KICKER_DROP) / BIG_DIP_LEN)
 		total += h * wx
 	return total
+
+
+# ---------------------------------------------------------------- Yolculuk
+
+## Konaklama kampları (kulübe + geniş düzlük).
+var camps: Array[float] = []
+
+
+func _plan_camps() -> void:
+	camps.append(LENGTH * 0.5)
+
+
+func near_camp(z: float) -> bool:
+	for c in camps:
+		if absf(z - c) < 70.0:
+			return true
+	return false
+
+
+func _journey_height(x: float, z: float) -> float:
+	var lx := x - center_x(z)
+	var y := base_y(z)
+	var amp := smoothstep(START_Z, 40.0, z)
+	y += _noise_big.get_noise_2d(x, z) * 1.2 * amp
+	y += _noise_small.get_noise_2d(x, z) * 0.25 * amp
+	# Yol genişliği: kamplarda ve başlangıç/bitişte açılır.
+	var w := road
+	for c in camps:
+		w = maxf(w, lerpf(road, 26.0, 1.0 - smoothstep(30.0, 60.0, absf(z - c))))
+	w = maxf(w, lerpf(road, 30.0, 1.0 - smoothstep(10.0, 50.0, z)))
+	w = maxf(w, lerpf(road, 40.0, smoothstep(LENGTH - 30.0, LENGTH + 20.0, z)))
+	var ax := absf(lx)
+	y += ax * ax * 0.002
+	if ax > w:
+		var d := ax - w
+		# Dik koridor duvarı; yükseklik ~40 m'de doyar.
+		y += 40.0 * (1.0 - exp(-(d * d * 0.32 + d * 0.6) / 40.0))
+	return y + _kicker_height(x, z)
+
+
+## Dönemeç keskinliği: önümüzdeki 60 m'de yön değişimi (rad, işaretli).
+func turn_ahead(z: float) -> float:
+	var a0 := atan(_center_slope(z))
+	var a1 := atan(_center_slope(z + 60.0))
+	return a1 - a0
+
+
+func _center_slope(z: float) -> float:
+	return (center_x(z + 1.0) - center_x(z - 1.0)) * 0.5

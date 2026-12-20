@@ -23,6 +23,8 @@ func damage(amount: float, source: String = "") -> void:
 		return
 	if shield and source in SHIELDED:
 		return
+	if Profile.hard and source in ["animal", "hunter"]:
+		amount *= 1.5
 	current = maxf(0.0, current - amount)
 	changed.emit(current, max_health)
 	EventBus.player_damaged.emit(amount, source)

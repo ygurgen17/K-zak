@@ -46,6 +46,8 @@ var hp := 1
 var ambush := false
 ## Geyik: küçük (karaca) mı?
 var small := false
+## Boss: büyük, dayanıklı, çok altın.
+var boss_name := ""
 
 var _cooldown := 0.0
 var _chase_time := 0.0
@@ -67,6 +69,8 @@ func setup(p_kind: Kind, p_terrain: TerrainGen, at: Vector3, seed_value: int) ->
 	_rng.seed = seed_value
 	small = kind == Kind.DEER and _rng.randf() < 0.5
 	hp = stat("hp")
+	if Profile.hard:
+		hp = int(ceil(hp * 1.5))
 	_build_visual()
 
 
@@ -74,7 +78,28 @@ func stat(key: String) -> Variant:
 	return STATS[kind][key]
 
 
+func make_boss(p_name: String, size: float, hp_mult: int) -> void:
+	boss_name = p_name
+	hp *= hp_mult
+	scale = Vector3.ONE * size
+	var tag := Label3D.new()
+	tag.text = p_name
+	tag.font_size = 56
+	tag.pixel_size = 0.008
+	tag.outline_size = 12
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.modulate = Color(1.0, 0.35, 0.25)
+	tag.position = Vector3(0, stat("height") + 0.9, 0)
+	add_child(tag)
+
+
+func gold_value() -> int:
+	return int(stat("gold")) * (5 if boss_name != "" else 1)
+
+
 func display_name() -> String:
+	if boss_name != "":
+		return boss_name
 	if kind == Kind.DEER:
 		return "Karaca" if small else "Geyik"
 	return stat("name")

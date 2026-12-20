@@ -27,6 +27,21 @@ var unlocked := 0
 var best_jump := 0.0
 ## Karakter seviyesi (1–20) ve mevcut seviyedeki XP.
 var level := 1
+## Yolculuk: en iyi süreler ("j0t" -> sn) ve biten bölümler ("0" -> true).
+var journey_best := {}
+## Zor mod: güçlü hayvanlar, az eşya, iki kat altın.
+var hard := false
+## Yetenek ağacı: dal -> seviye (0..5). Her karakter seviyesi 1 puan.
+var skills := {}
+const SKILL_MAX := 5
+const SKILLS := {
+	"hunter": {"name": "Avcılık", "desc": "Av altını +%10/seviye · 2. ve 4. seviyede saldırı +1"},
+	"endurance": {"name": "Dayanıklılık", "desc": "Can +6/seviye · Üşüme -%8/seviye"},
+	"speed": {"name": "Hız", "desc": "Gaz +%4 · Azami hız +%3 · Enerji harcama -%5 (seviye başı)"},
+	"acrobat": {"name": "Akrobasi", "desc": "Havada dönüş +%6 · Zıplama altını +%10 · İniş toleransı artar"},
+}
+const SKILL_RESET_PRICE := 100
+var journey_done := {}
 var xp := 0
 const MAX_LEVEL := 20
 ## Testler için XP kazanımını kapatır.
@@ -93,41 +108,73 @@ func _defaults() -> void:
 	left_handed = false
 	cosmetics = {"jacket": 0, "hat": 0, "board": 0}
 	cosmetics_owned = {}
+	journey_best = {}
+	skills = {"hunter": 0, "endurance": 0, "speed": 0, "acrobat": 0}
+	journey_done = {}
+
+
+## Kaydedilen alanlar. Sözlükler mevcut sözlüğe birleştirilir.
+const _DICT_KEYS := ["skills", "journey_best", "journey_done", "inventory", "owned", "equipped", "upgrades", "stash", "stars", "achievements", "stats",
+	"durability", "hints_seen", "cosmetics", "cosmetics_owned"]
+const _VALUE_KEYS := ["gold", "daily", "unlocked", "best_jump", "level", "xp", "best_distance", "hints_on",
+	"hard", "sound_on", "vibrate_on", "music_on", "graphics", "tilt", "tilt_invert", "button_size", "left_handed"]
 
 
 func _load() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(PATH) != OK:
 		return
-	gold = cfg.get_value("p", "gold", gold)
-	_merge(inventory, cfg.get_value("p", "inventory", {}))
-	_merge(owned, cfg.get_value("p", "owned", {}))
-	_merge(equipped, cfg.get_value("p", "equipped", {}))
-	_merge(upgrades, cfg.get_value("p", "upgrades", {}))
-	_merge(stash, cfg.get_value("p", "stash", {}))
-	_merge(stars, cfg.get_value("p", "stars", {}))
-	_merge(achievements, cfg.get_value("p", "achievements", {}))
-	_merge(stats, cfg.get_value("p", "stats", {}))
-	daily = cfg.get_value("p", "daily", {})
-	_merge(durability, cfg.get_value("p", "durability", {}))
-	unlocked = cfg.get_value("p", "unlocked", unlocked)
-	best_jump = cfg.get_value("p", "best_jump", best_jump)
-	level = cfg.get_value("p", "level", level)
-	xp = cfg.get_value("p", "xp", xp)
-	best_distance = cfg.get_value("p", "best_distance", best_distance)
-	_merge(hints_seen, cfg.get_value("p", "hints_seen", {}))
-	hints_on = cfg.get_value("p", "hints_on", hints_on)
-	sound_on = cfg.get_value("p", "sound_on", sound_on)
-	vibrate_on = cfg.get_value("p", "vibrate_on", vibrate_on)
-	music_on = cfg.get_value("p", "music_on", music_on)
-	graphics = cfg.get_value("p", "graphics", graphics)
-	tilt = cfg.get_value("p", "tilt", tilt)
-	tilt_invert = cfg.get_value("p", "tilt_invert", tilt_invert)
-	button_size = cfg.get_value("p", "button_size", button_size)
-	left_handed = cfg.get_value("p", "left_handed", left_handed)
-	_merge(cosmetics, cfg.get_value("p", "cosmetics", {}))
-	_merge(cosmetics_owned, cfg.get_value("p", "cosmetics_owned", {}))
+	_from_cfg(cfg)
+
+
+func _from_cfg(cfg: ConfigFile) -> void:
+	for k: String in _DICT_KEYS:
+		_merge(get(k), cfg.get_value("p", k, {}))
+	for k: String in _VALUE_KEYS:
+		set(k, cfg.get_value("p", k, get(k)))
 	_migrate_old()
+
+
+func _to_cfg() -> ConfigFile:
+	var cfg := ConfigFile.new()
+	for k: String in _DICT_KEYS + _VALUE_KEYS:
+		cfg.set_value("p", k, get(k))
+	return cfg
+
+
+# ---------------------------------------------------------------- Yedek kodu
+
+const CODE_PREFIX := "KIZAK1:"
+
+
+## Tüm ilerlemeyi tek satırlık bir koda çevirir (telefon değişince geri yüklenir).
+func export_code() -> String:
+	var raw := _to_cfg().encode_to_text().to_utf8_buffer()
+	var packed := raw.compress(FileAccess.COMPRESSION_GZIP)
+	return CODE_PREFIX + str(raw.size()) + ":" + Marshalls.raw_to_base64(packed)
+
+
+## Koddan ilerlemeyi yükler. Başarılıysa true.
+func import_code(code: String) -> bool:
+	code = code.strip_edges().replace("\n", "").replace(" ", "")
+	if not code.begins_with(CODE_PREFIX):
+		return false
+	var parts := code.substr(CODE_PREFIX.length()).split(":", false, 1)
+	if parts.size() != 2 or not parts[0].is_valid_int():
+		return false
+	var packed := Marshalls.base64_to_raw(parts[1])
+	if packed.is_empty():
+		return false
+	var raw := packed.decompress(int(parts[0]), FileAccess.COMPRESSION_GZIP)
+	var cfg := ConfigFile.new()
+	if raw.is_empty() or cfg.parse(raw.get_string_from_utf8()) != OK or not cfg.has_section_key("p", "gold"):
+		return false
+	_defaults()
+	_from_cfg(cfg)
+	_apply_sound()
+	save_now()
+	changed.emit()
+	return true
 
 
 ## Eski sürüm kayıtlarını yeni model sistemine çevirir.
@@ -154,36 +201,7 @@ func save_now() -> void:
 	_dirty = false
 	if not persist:
 		return
-	var cfg := ConfigFile.new()
-	cfg.set_value("p", "gold", gold)
-	cfg.set_value("p", "inventory", inventory)
-	cfg.set_value("p", "owned", owned)
-	cfg.set_value("p", "equipped", equipped)
-	cfg.set_value("p", "upgrades", upgrades)
-	cfg.set_value("p", "stash", stash)
-	cfg.set_value("p", "stars", stars)
-	cfg.set_value("p", "achievements", achievements)
-	cfg.set_value("p", "stats", stats)
-	cfg.set_value("p", "daily", daily)
-	cfg.set_value("p", "durability", durability)
-	cfg.set_value("p", "unlocked", unlocked)
-	cfg.set_value("p", "best_jump", best_jump)
-	cfg.set_value("p", "level", level)
-	cfg.set_value("p", "xp", xp)
-	cfg.set_value("p", "best_distance", best_distance)
-	cfg.set_value("p", "hints_seen", hints_seen)
-	cfg.set_value("p", "hints_on", hints_on)
-	cfg.set_value("p", "sound_on", sound_on)
-	cfg.set_value("p", "vibrate_on", vibrate_on)
-	cfg.set_value("p", "music_on", music_on)
-	cfg.set_value("p", "graphics", graphics)
-	cfg.set_value("p", "tilt", tilt)
-	cfg.set_value("p", "tilt_invert", tilt_invert)
-	cfg.set_value("p", "button_size", button_size)
-	cfg.set_value("p", "left_handed", left_handed)
-	cfg.set_value("p", "cosmetics", cosmetics)
-	cfg.set_value("p", "cosmetics_owned", cosmetics_owned)
-	cfg.save(PATH)
+	_to_cfg().save(PATH)
 
 
 ## Değişikliği bildirir; kayıt toplu yapılır (sık disk yazımını önler).
@@ -281,7 +299,7 @@ func _lv() -> int:
 
 ## Seviye bonusları
 func bonus_health() -> float:
-	return 5.0 * _lv()
+	return 5.0 * _lv() + 6.0 * skill("endurance")
 
 
 func bonus_energy() -> float:
@@ -289,7 +307,7 @@ func bonus_energy() -> float:
 
 
 func bonus_damage() -> int:
-	return _lv() / 4
+	return _lv() / 4 + (1 if skill("hunter") >= 2 else 0) + (1 if skill("hunter") >= 4 else 0)
 
 
 func jump_mult() -> float:
@@ -299,6 +317,35 @@ func jump_mult() -> float:
 ## Düşme/çarpma hasarı çarpanı
 func fall_resist() -> float:
 	return 1.0 - 0.02 * _lv()
+
+
+func skill(id: String) -> int:
+	return int(skills.get(id, 0))
+
+
+func skill_points() -> int:
+	var spent := 0
+	for k in skills:
+		spent += int(skills[k])
+	return maxi(0, level - 1 - spent)
+
+
+func add_skill(id: String) -> bool:
+	if skill_points() <= 0 or skill(id) >= SKILL_MAX:
+		return false
+	skills[id] = skill(id) + 1
+	mark_changed()
+	return true
+
+
+func reset_skills() -> bool:
+	if gold < SKILL_RESET_PRICE:
+		return false
+	gold -= SKILL_RESET_PRICE
+	for k in skills:
+		skills[k] = 0
+	mark_changed()
+	return true
 
 
 func level_summary(l: int = -1) -> String:
@@ -312,7 +359,10 @@ func level_summary(l: int = -1) -> String:
 
 # ---------------------------------------------------------------- Altın
 
+## Kazanç. Zor modda iki katı.
 func add_gold(amount: int) -> void:
+	if hard and amount > 0:
+		amount *= 2
 	gold += amount
 	mark_changed()
 
