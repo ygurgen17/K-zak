@@ -9,7 +9,7 @@ const HOURS_PER_SEC := 1.0 / 20.0
 var hour := 10.0
 var sun: DirectionalLight3D
 var env: Environment
-var sky_mat: ProceduralSkyMaterial
+var sky_mat: ShaderMaterial
 ## Fırtına sisi gibi ek sis (Weather ayarlar).
 var extra_fog := 0.0
 ## Olay sisi (fırtınadan bağımsız)
@@ -28,7 +28,7 @@ const KEYS := [
 ]
 
 
-func setup(start_hour: float, p_sun: DirectionalLight3D, p_env: Environment, p_sky: ProceduralSkyMaterial) -> void:
+func setup(start_hour: float, p_sun: DirectionalLight3D, p_env: Environment, p_sky: ShaderMaterial) -> void:
 	hour = start_hour
 	sun = p_sun
 	env = p_env
@@ -71,10 +71,12 @@ func apply() -> void:
 			b = KEYS[i + 1]
 			break
 	var t := (hour - float(a[0])) / maxf(0.001, float(b[0]) - float(a[0]))
-	sky_mat.sky_top_color = (a[1] as Color).lerp(b[1], t)
-	sky_mat.sky_horizon_color = (a[2] as Color).lerp(b[2], t)
-	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
-	sky_mat.ground_bottom_color = sky_mat.sky_top_color.lerp(Color(0.6, 0.65, 0.75), 0.4)
+	var top := (a[1] as Color).lerp(b[1], t)
+	sky_mat.set_shader_parameter("top_color", top)
+	sky_mat.set_shader_parameter("horizon_color", (a[2] as Color).lerp(b[2], t))
+	sky_mat.set_shader_parameter("ground_color", top.lerp(Color(0.6, 0.65, 0.75), 0.4))
+	sky_mat.set_shader_parameter("night", night_factor())
+	sky_mat.set_shader_parameter("cloud_cover", 1.0 + extra_fog * 20.0)
 	sun.light_color = (a[3] as Color).lerp(b[3], t)
 	sun.light_energy = lerpf(a[4], b[4], t)
 	env.ambient_light_energy = lerpf(a[5], b[5], t)

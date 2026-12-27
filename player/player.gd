@@ -79,6 +79,7 @@ var _shovel_mesh: Node3D
 var _axe_mesh: Node3D
 var _weapon_mesh: Node3D
 var _spray: CPUParticles3D
+var _breath: CPUParticles3D
 var _wind: AudioStreamPlayer
 var _slide: AudioStreamPlayer
 var _parked := Transform3D.IDENTITY
@@ -542,6 +543,7 @@ func _physics_process(delta: float) -> void:
 		_update_temperature(delta)
 		_update_needs(delta)
 	_tick_buffs(delta)
+	_breath.emitting = temperature.current < 70.0 or Animal.night > 0.4
 	_t_since_trick += delta
 	if _t_since_trick > 5.0 and physics.grounded:
 		chain = 0
@@ -1072,6 +1074,17 @@ func _build_visual() -> void:
 	_lamp.visible = false
 	add_child(_lamp)
 
+	# Soğukta nefes buharı
+	_breath = GraphicsFX.particles(6, 1.4, PackedColorArray([Color(0.9, 0.93, 1.0, 0.35), Color(0.9, 0.93, 1.0, 0.0)]), 0.35)
+	_breath.direction = Vector3(0, 0.2, 1)
+	_breath.spread = 15.0
+	_breath.initial_velocity_min = 0.4
+	_breath.initial_velocity_max = 0.8
+	_breath.gravity = Vector3(0, 0.15, 0)
+	_breath.scale_amount_min = 0.5
+	_breath.scale_amount_max = 1.6
+	_breath.position = Vector3(0, 1.62, 0.25)
+	add_child(_breath)
 	_spray = CPUParticles3D.new()
 	_spray.amount = 40
 	_spray.lifetime = 0.6

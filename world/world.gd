@@ -19,6 +19,7 @@ var forest_bias := 0.0
 var level := {}
 ## Devrik ağaçlar: x, z, yarı uzunluk, yön (rad)
 var logs: Array[Vector4] = []
+var lake: FrozenLake
 ## Dağ kulübeleri (kontrol noktaları), z sırasıyla.
 var cabins: Array[Cabin] = []
 var _cabin_spots: Array[Vector3] = []
@@ -32,7 +33,7 @@ var _cur_chunk := -1
 var _first_z := 0.0
 var _obstacles: Array = []  # chunk başına Array[Vector4]
 var _trees: Array = []  # chunk başına Array[Vector2] (ağaç x, z)
-var _terrain_mat: StandardMaterial3D
+var _terrain_mat: Material
 var _tree_mesh: ArrayMesh
 var _rock_mesh: Mesh
 
@@ -117,6 +118,19 @@ func set_view(terrain_view: float, prop_view: float) -> void:
 	for c in get_children():
 		if c is GeometryInstance3D:
 			(c as GeometryInstance3D).visibility_range_end = terrain_view if c.name.begins_with("Terrain") else prop_view
+
+
+## Grafik ayarı değişince malzemeleri yeniler (parçalar ve ağaçlar ortak malzeme kullanır).
+func set_graphics(g: int) -> void:
+	_make_shared_resources()
+	if lake:
+		lake.set_reflection(g == 2)
+	for c in get_children():
+		if c.name.begins_with("Terrain"):
+			(c as MeshInstance3D).material_override = _terrain_mat
+		elif c is MultiMeshInstance3D:
+			var mm := (c as MultiMeshInstance3D).multimesh
+			mm.mesh = _rock_mesh if c.name.begins_with("Rocks") else _tree_mesh
 
 
 func _own(i: int, n: Node) -> void:
@@ -208,14 +222,11 @@ func nearest_tree_distance(at: Vector3) -> float:
 
 
 func _make_shared_resources() -> void:
-	_terrain_mat = StandardMaterial3D.new()
-	_terrain_mat.vertex_color_use_as_albedo = true
-	_terrain_mat.roughness = 0.8
-	_terrain_mat.metallic_specular = 0.35
-
-	var trunk_mat := _flat_mat(Color(0.30, 0.20, 0.13))
-	var leaf_mat := _flat_mat(Color(0.10, 0.24, 0.17))
-	var snow_mat := _flat_mat(Color(0.92, 0.95, 1.0))
+	var g := Profile.graphics
+	_terrain_mat = GraphicsFX.terrain_material(g)
+	var trunk_mat := GraphicsFX.prop_material("bark", Color(0.30, 0.20, 0.13), g)
+	var leaf_mat := GraphicsFX.prop_material("leaf", Color(0.10, 0.24, 0.17), g)
+	var snow_mat := GraphicsFX.prop_material("snow", Color(0.92, 0.95, 1.0), g)
 
 	_tree_mesh = ArrayMesh.new()
 	var trunk := CylinderMesh.new()
@@ -242,7 +253,7 @@ func _make_shared_resources() -> void:
 	rock.height = 2.0
 	rock.radial_segments = 7
 	rock.rings = 4
-	rock.material = _flat_mat(Color(0.40, 0.41, 0.45))
+	rock.material = GraphicsFX.prop_material("rock", Color(0.40, 0.41, 0.45), g)
 	_rock_mesh = rock
 
 
@@ -268,9 +279,11 @@ func _build_chunk(i: int) -> void:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
+	var uvs := PackedVector2Array()
 	verts.resize(nx * nz)
 	norms.resize(nx * nz)
 	cols.resize(nx * nz)
+	uvs.resize(nx * nz)
 	for iz in nz:
 		for ix in nx:
 			var gi := (iz + 1) * gw + (ix + 1)
@@ -288,9 +301,15 @@ func _build_chunk(i: int) -> void:
 			match terrain.surface(x, z):
 				TerrainGen.SURF_ICE:
 					c = c.lerp(ICE, 0.75)
+					uvs[vi] = Vector2(1.0, 0.0)
 				TerrainGen.SURF_POWDER:
 					c = c.lerp(POWDER, 0.8)
-			cols[vi] = c.lerp(ROCK, smoothstep(0.38, 0.6, steep))
+					uvs[vi] = Vector2(0.0, 1.0)
+			c = c.lerp(ROCK, smoothstep(0.38, 0.6, steep))
+			# Köşe AO: çukur ve duvar dipleri komşulardan alçaksa gölgelenir
+			var dip := (hgrid[gi - 1] + hgrid[gi + 1] + hgrid[gi - gw] + hgrid[gi + gw]) * 0.25 - h
+			c.a = clampf(1.0 - maxf(dip, 0.0) * 0.6 - steep * 0.25, 0.45, 1.0)
+			cols[vi] = c
 
 	var idx := PackedInt32Array()
 	idx.resize((nx - 1) * (nz - 1) * 6)
@@ -310,6 +329,7 @@ func _build_chunk(i: int) -> void:
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -444,6 +464,7 @@ func _build_landmarks() -> void:
 	_add_label("KÖY" if TerrainGen.journey else "BİTİŞ", bm.position + Vector3(0, 0, -0.4), Color(1, 1, 1), 120)
 	if TerrainGen.journey:
 		_build_village(fz)
+	_build_lake(fz)
 
 	_kicker_flags(-INF, INF, -1)
 
@@ -621,3 +642,13 @@ func _build_village(fz: float) -> void:
 		light.light_energy = 1.5
 		light.position = Vector3(x - side * 3.8, y + 2.0, z)
 		add_child(light)
+
+
+## Bitişin yanında donmuş göl; kıyıyı arazinin kendisi oluşturur.
+func _build_lake(fz: float) -> void:
+	var l := terrain.lake
+	lake = FrozenLake.new()
+	lake.name = "Lake"
+	add_child(lake)
+	lake.position = Vector3(l.x, terrain.lake_level - 0.1, l.y)
+	lake.build(Vector2(l.z, l.w) * 2.2)

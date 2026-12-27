@@ -40,6 +40,15 @@ func _ready() -> void:
 		mi.position.y = 0.1
 		add_child(mi)
 
+	var embers := GraphicsFX.particles(14, 2.2, PackedColorArray([Color(1.0, 0.7, 0.2, 1.0), Color(1.0, 0.3, 0.05, 0.0)]), 0.06, true)
+	embers.direction = Vector3.UP
+	embers.spread = 25.0
+	embers.initial_velocity_min = 1.0
+	embers.initial_velocity_max = 2.4
+	embers.gravity = Vector3(0.3, 0.4, 0)
+	embers.local_coords = true
+	embers.position.y = 0.4
+	add_child(embers)
 	_flame = CPUParticles3D.new()
 	_flame.amount = 36
 	_flame.lifetime = 0.8

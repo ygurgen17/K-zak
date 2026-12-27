@@ -28,6 +28,7 @@ var _music_t := 0.0
 var ghost: Ghost
 var dog: Dog
 var events: RandomEvents
+var gfx: GraphicsFX
 var level: Dictionary
 
 
@@ -161,6 +162,10 @@ func _ready() -> void:
 	interior.name = "Interior"
 	add_child(interior)
 	hud.enter_cabin_requested.connect(enter_cabin)
+	gfx = GraphicsFX.new()
+	gfx.name = "GraphicsFX"
+	add_child(gfx)
+	gfx.setup(day_night.env, _sun, camera, player, day_night)
 	hud.settings_changed.connect(_apply_graphics)
 	hud.restored.connect(_to_menu)
 	_apply_graphics()
@@ -203,10 +208,11 @@ func _ready() -> void:
 ## Grafik ayarı: gölge, kenar yumuşatma, görüş mesafesi.
 func _apply_graphics() -> void:
 	var g := Profile.graphics
-	_sun.shadow_enabled = g > 0
 	get_viewport().msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][g]
 	world.set_view([300.0, 520.0, 700.0][g], [220.0, 360.0, 480.0][g])
-	_sun.directional_shadow_max_distance = [40.0, 70.0, 110.0][g]
+	if gfx.applied >= 0 and gfx.applied != g:
+		world.set_graphics(g)
+	gfx.apply(g)
 
 
 ## Müzik: tehlikede takip müziği, değilse sakin.
@@ -537,9 +543,10 @@ func _restart() -> void:
 
 
 func _setup_environment() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
+	var sky_mat := GraphicsFX.sky_material()
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -657,27 +664,15 @@ func _landing_fx(impact: float) -> void:
 	if impact < 5.0:
 		return
 	camera.shake(clampf(impact / 40.0, 0.08, 0.4))
-	var burst := CPUParticles3D.new()
+	var burst := GraphicsFX.particles(int(clampf(impact * 2.0, 10.0, 40.0)), 0.8, PackedColorArray([Color(0.95, 0.97, 1.0, 0.9), Color(0.95, 0.97, 1.0, 0.0)]), 0.25)
 	burst.one_shot = true
 	burst.emitting = false
-	burst.amount = int(clampf(impact * 2.0, 10.0, 40.0)) if Profile.graphics > 0 else 8
-	burst.lifetime = 0.8
 	burst.explosiveness = 1.0
 	burst.direction = Vector3.UP
 	burst.spread = 70.0
 	burst.initial_velocity_min = 2.0
 	burst.initial_velocity_max = 2.0 + impact * 0.25
 	burst.gravity = Vector3(0, -9.0, 0)
-	burst.scale_amount_min = 0.08
-	burst.scale_amount_max = 0.2
-	var qm := QuadMesh.new()
-	qm.size = Vector2(1, 1)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.95, 0.97, 1.0)
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	qm.material = mat
-	burst.mesh = qm
 	burst.position = player.physics.pos + Vector3(0, 0.2, 0)
 	add_child(burst)
 	burst.emitting = true

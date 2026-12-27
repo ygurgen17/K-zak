@@ -15,6 +15,30 @@ func _wait(s: float) -> void:
 
 func _run() -> void:
 	await _wait(0.5)
+	if "--shotfx" in OS.get_cmdline_user_args():
+		Profile.graphics = 2
+		main._apply_graphics()
+		main.day_night.hour = 17.3
+		var pl: Player = main.player
+		var t: TerrainGen = main.terrain
+		main.avalanche.process_mode = Node.PROCESS_MODE_DISABLED
+		main.hud.visible = false
+		main.state = Main.State.ENDED
+		var lk: Vector4 = t.lake
+		pl.place_at(Vector3(lk.x - 12.0, 0, lk.y - 45.0))
+		pl.physics.heading = atan2(12.0, 45.0)
+		main.camera.snap()
+		await _wait(1.5)
+		await _snap("fx_lake")
+		main.state = Main.State.PLAYING
+		pl.place_at(Vector3(t.center_x(300.0), 0, 300.0))
+		pl.physics.vel = Vector3(0, 0, 18.0)
+		main.day_night.hour = 11.0
+		main.camera.snap()
+		await _wait(1.0)
+		await _snap("fx_day")
+		get_tree().quit()
+		return
 	if "--shotjourney" in OS.get_cmdline_user_args():
 		var pl: Player = main.player
 		var t: TerrainGen = main.terrain

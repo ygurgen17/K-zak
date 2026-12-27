@@ -73,6 +73,7 @@ func _init(p_seed: int = 1337) -> void:
 	_noise_surface.frequency = 0.009
 	_noise_surface.fractal_octaves = 2
 	_plan_forks_and_caves()
+	_plan_lake()
 	_place_kickers()
 
 
@@ -163,8 +164,15 @@ func base_y(z: float) -> float:
 
 
 func height(x: float, z: float) -> float:
-	if journey:
-		return _journey_height(x, z)
+	var y := _journey_height(x, z) if journey else _slope_height(x, z)
+	if lake.z > 0.0:
+		var d := Vector2((x - lake.x) / lake.z, (z - lake.y) / lake.w).length()
+		if d < 1.35:
+			y = lerpf(y, lake_level - 0.35, smoothstep(1.35, 0.95, d))
+	return y
+
+
+func _slope_height(x: float, z: float) -> float:
 	var lx := x - center_x(z)
 	var y := base_y(z)
 	var amp := smoothstep(START_Z, 70.0, z) * (1.0 - smoothstep(LENGTH, LENGTH + 80.0, z))
@@ -195,6 +203,8 @@ func normal(x: float, z: float) -> Vector3:
 
 ## Zemin türü: buz (kaygan), derin kar (yavaş) ya da normal kar.
 func surface(x: float, z: float) -> int:
+	if in_lake(x, z):
+		return SURF_ICE
 	if z < 60.0 or z > LENGTH - 20.0:
 		return SURF_SNOW
 	var v := _noise_surface.get_noise_2d(x, z)
@@ -293,3 +303,22 @@ func turn_ahead(z: float) -> float:
 
 func _center_slope(z: float) -> float:
 	return (center_x(z + 1.0) - center_x(z - 1.0)) * 0.5
+
+
+
+# ---------------------------------------------------------------- Donmuş göl
+
+## Bitişin yanında göl çanağı: x, z, yarıçap x, yarıçap z (yoksa z = 0).
+var lake := Vector4.ZERO
+var lake_level := 0.0
+
+
+func _plan_lake() -> void:
+	var z := LENGTH + 90.0
+	var x := center_x(z) + (55.0 if journey else 38.0)
+	lake_level = height(x, z) - 0.6
+	lake = Vector4(x, z, 21.0, 28.0)
+
+
+func in_lake(x: float, z: float) -> bool:
+	return lake.z > 0.0 and Vector2((x - lake.x) / lake.z, (z - lake.y) / lake.w).length() < 1.0
