@@ -16,9 +16,7 @@ var _vel := Vector3.ZERO
 var _warn_cd := 2.0
 var _bite_cd := 0.0
 var _fetch_t := 30.0
-var _t := 0.0
-var _legs: Array[Node3D] = []
-var _tail: Node3D
+var _rig: Quadruped
 var _rng := RandomNumberGenerator.new()
 ## İstatistik (test için)
 var bites := 0
@@ -36,64 +34,17 @@ func setup(p_terrain: TerrainGen, p_player: Player, p_wildlife: Wildlife) -> voi
 
 
 func _build() -> void:
-	var fur := StandardMaterial3D.new()
-	fur.albedo_color = Color(0.55, 0.36, 0.2)
-	var light := StandardMaterial3D.new()
-	light.albedo_color = Color(0.92, 0.85, 0.75)
-	var dark := StandardMaterial3D.new()
-	dark.albedo_color = Color(0.12, 0.08, 0.06)
-	var body := _box(Vector3(0.38, 0.36, 0.85), fur)
-	body.position = Vector3(0, 0.58, 0)
-	add_child(body)
-	var chest := _box(Vector3(0.3, 0.2, 0.3), light)
-	chest.position = Vector3(0, 0.5, 0.35)
-	add_child(chest)
-	var head := _box(Vector3(0.3, 0.3, 0.34), fur)
-	head.position = Vector3(0, 0.88, 0.5)
-	add_child(head)
-	var snout := _box(Vector3(0.18, 0.14, 0.2), light)
-	snout.position = Vector3(0, 0.82, 0.72)
-	add_child(snout)
-	var nose := _box(Vector3(0.08, 0.06, 0.05), dark)
-	nose.position = Vector3(0, 0.86, 0.83)
-	add_child(nose)
-	for sx in [-0.1, 0.1]:
-		var ear := _box(Vector3(0.08, 0.14, 0.06), dark)
-		ear.position = Vector3(sx, 1.07, 0.45)
-		add_child(ear)
-	for lx in [-0.13, 0.13]:
-		for lz in [-0.3, 0.3]:
-			var pivot := Node3D.new()
-			pivot.position = Vector3(lx, 0.45, lz)
-			add_child(pivot)
-			var leg := _box(Vector3(0.1, 0.45, 0.1), fur)
-			leg.position = Vector3(0, -0.22, 0)
-			pivot.add_child(leg)
-			_legs.append(pivot)
-	_tail = Node3D.new()
-	_tail.position = Vector3(0, 0.7, -0.42)
-	add_child(_tail)
-	var tail := _box(Vector3(0.07, 0.07, 0.35), fur)
-	tail.position = Vector3(0, 0.08, -0.15)
-	tail.rotation.x = -0.6
-	_tail.add_child(tail)
+	_rig = Quadruped.new()
+	add_child(_rig)
+	_rig.build("dog", terrain)
 	var tag := Label3D.new()
 	tag.text = "KARABAŞ"
 	tag.font_size = 40
 	tag.pixel_size = 0.006
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.position = Vector3(0, 1.4, 0)
+	tag.position = Vector3(0, 1.3, 0)
 	tag.modulate = Color(1, 1, 1, 0.8)
 	add_child(tag)
-
-
-static func _box(size: Vector3, mat: Material) -> MeshInstance3D:
-	var m := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	bm.material = mat
-	m.mesh = bm
-	return m
 
 
 ## Oyuncunun yanında, biraz arkasında durulacak nokta.
@@ -107,7 +58,6 @@ func _follow_point() -> Vector3:
 func _physics_process(delta: float) -> void:
 	if not active or player == null or player.inside:
 		return
-	_t += delta
 	var target := _follow_point()
 	var to := Vector3(target.x - position.x, 0, target.z - position.z)
 	var dist := to.length()
@@ -124,10 +74,7 @@ func _physics_process(delta: float) -> void:
 	var hv := Vector2(_vel.x, _vel.z)
 	if hv.length() > 0.4:
 		rotation.y = lerp_angle(rotation.y, atan2(hv.x, hv.y), clampf(delta * 8.0, 0.0, 1.0))
-	var run := clampf(hv.length() / 8.0, 0.0, 1.0)
-	for i in _legs.size():
-		_legs[i].rotation.x = sin(_t * 14.0 + (PI if i % 3 == 0 else 0.0)) * 0.7 * run
-	_tail.rotation.y = sin(_t * 9.0) * 0.5
+	_rig.update(delta, _vel, null, Profile.graphics > 0)
 
 	_warn_cd -= delta
 	_bite_cd -= delta

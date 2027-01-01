@@ -56,8 +56,7 @@ var _stun := 0.0
 var _dead_time := 0.0
 var _wander := Vector2.ZERO
 var _wander_time := 0.0
-var _phase := 0.0
-var _legs: Array[Node3D] = []
+var rig: Quadruped
 var _rng := RandomNumberGenerator.new()
 
 
@@ -175,7 +174,7 @@ func tick(delta: float, player: Player, noise_radius: float, safe_zone: bool) ->
 	position.y = terrain.height(position.x, position.z)
 	if vel2.length() > 0.3:
 		rotation.y = atan2(vel2.x, vel2.y)
-	_animate(delta)
+	_animate(delta, player, d)
 	_collide_with_player(player, d)
 	_check_traps()
 
@@ -284,9 +283,7 @@ var _alt := 14.0
 func _eagle(delta: float, player: Player) -> void:
 	_cooldown -= delta
 	_stun -= delta
-	_phase += delta * 9.0
-	for i in _legs.size():
-		_legs[i].rotation.z = sin(_phase) * 0.6 * (1.0 if i == 0 else -1.0)
+	rig.update(delta, Vector3(0, -2.0 if state == "dive" else 0.0, 0), null, true)
 	var pp := player.physics.pos
 	var ground := terrain.height(position.x, position.z)
 	match state:
@@ -436,140 +433,18 @@ func _fire_nearby() -> bool:
 	return false
 
 
-func _animate(delta: float) -> void:
-	var spd := vel2.length()
-	_phase += spd * delta * 2.2
-	var amp := clampf(spd / 3.0, 0.0, 1.0) * 0.7
-	for i in _legs.size():
-		var offset := PI if i % 2 == 0 else 0.0
-		if i >= 2:
-			offset += PI * 0.5
-		_legs[i].rotation.x = sin(_phase + offset) * amp
+const RIG_NAMES := {Kind.WOLF: "wolf", Kind.BEAR: "bear", Kind.DEER: "deer", Kind.BOAR: "boar",
+	Kind.RABBIT: "rabbit", Kind.FOX: "fox", Kind.EAGLE: "eagle"}
+
+
+## Yürüyüş IK'sı yalnızca yakındayken hesaplanır (uzakta son duruş kalır).
+func _animate(delta: float, player: Player, d: float) -> void:
+	var look: Variant = player.physics.pos + Vector3(0, 1.2, 0) if state == "chase" or d < 12.0 else null
+	rig.update(delta, Vector3(vel2.x, 0.0, vel2.y), look, d < 45.0 and Profile.graphics > 0)
 
 
 func _build_visual() -> void:
-	var fur: Color
-	var dark: Color
-	var s := 1.0
-	var leg_scale := 1.0
-	var body_w := 1.0
-	match kind:
-		Kind.BEAR:
-			fur = Color(0.28, 0.19, 0.12)
-			dark = Color(0.15, 0.1, 0.07)
-			s = 1.6
-			body_w = 1.3
-		Kind.BOAR:
-			fur = Color(0.25, 0.18, 0.13)
-			dark = Color(0.12, 0.09, 0.07)
-			s = 0.95
-			body_w = 1.3
-			leg_scale = 0.7
-		Kind.RABBIT:
-			fur = Color(0.93, 0.93, 0.95)
-			dark = Color(0.75, 0.72, 0.72)
-			s = 0.38
-			leg_scale = 0.8
-		Kind.FOX:
-			fur = Color(0.9, 0.45, 0.12)
-			dark = Color(0.2, 0.12, 0.08)
-			s = 0.7
-		Kind.EAGLE:
-			_build_eagle()
-			return
-		Kind.DEER:
-			fur = Color(0.62, 0.42, 0.25) if small else Color(0.5, 0.33, 0.2)
-			dark = Color(0.3, 0.2, 0.12)
-			s = 0.85 if small else 1.15
-			leg_scale = 1.7
-		_:
-			fur = Color(0.46, 0.46, 0.5)
-			dark = Color(0.28, 0.28, 0.3)
-	var m := _mat(fur)
-	var md := _mat(dark)
-	var leg_h := 0.55 * s * leg_scale
-	var body_y := leg_h + 0.18 * s
-
-	_box(Vector3(0.4 * body_w, 0.42, 1.1) * s, Vector3(0, body_y, 0), m)
-	var neck_up := 0.45 * s if kind == Kind.DEER else 0.2 * s
-	_box(Vector3(0.3, 0.3, 0.4) * s, Vector3(0, body_y + neck_up, 0.68 * s), m)
-	_box(Vector3(0.16, 0.14, 0.24) * s, Vector3(0, body_y + neck_up - 0.06 * s, 0.95 * s), md)
-	if kind == Kind.DEER:
-		_box(Vector3(0.14, 0.5, 0.14) * s, Vector3(0, body_y + 0.25 * s, 0.55 * s), m)
-		if not small:
-			# Boynuzlar
-			for side in [-1.0, 1.0]:
-				var a := _box(Vector3(0.05, 0.5, 0.05), Vector3(side * 0.14 * s, body_y + neck_up + 0.4 * s, 0.6 * s), md)
-				a.rotation.z = side * 0.4
-				var b := _box(Vector3(0.04, 0.25, 0.04), Vector3(side * 0.26 * s, body_y + neck_up + 0.55 * s, 0.72 * s), md)
-				b.rotation.x = 0.6
-	for side in [-1.0, 1.0]:
-		var ear_size := Vector3(0.1, 0.1, 0.06) if kind == Kind.BEAR else Vector3(0.08, 0.14, 0.06)
-		_box(ear_size * s, Vector3(side * 0.1 * s, body_y + neck_up + 0.2 * s, 0.6 * s), md)
-	if kind == Kind.BOAR:
-		for side in [-1.0, 1.0]:
-			var tusk := _box(Vector3(0.04, 0.16, 0.04), Vector3(side * 0.1 * s, body_y + neck_up - 0.12 * s, 1.0 * s), _mat(Color(0.95, 0.92, 0.85)))
-			tusk.rotation.x = -0.5
-	if kind == Kind.RABBIT:
-		for side in [-1.0, 1.0]:
-			_box(Vector3(0.05, 0.25, 0.04), Vector3(side * 0.05, body_y + neck_up + 0.2, 0.25), m)
-	if kind == Kind.FOX:
-		var ft := _box(Vector3(0.16, 0.16, 0.6), Vector3(0, body_y + 0.05, -0.75 * s), m)
-		ft.rotation.x = 0.4
-	if kind == Kind.WOLF:
-		var tail := _box(Vector3(0.1, 0.1, 0.5), Vector3(0, body_y + 0.1, -0.7), m)
-		tail.rotation.x = 0.6
-
-	var lx := 0.15 * s * body_w
-	for pos in [Vector3(-lx, 0, 0.4 * s), Vector3(lx, 0, 0.4 * s), Vector3(-lx, 0, -0.4 * s), Vector3(lx, 0, -0.4 * s)]:
-		var pivot := Node3D.new()
-		pivot.position = Vector3(pos.x, leg_h, pos.z)
-		add_child(pivot)
-		var leg := MeshInstance3D.new()
-		var lm := BoxMesh.new()
-		lm.size = Vector3(0.11 * s * body_w, leg_h, 0.11 * s)
-		leg.mesh = lm
-		leg.material_override = md
-		leg.position.y = -leg_h * 0.5
-		pivot.add_child(leg)
-		_legs.append(pivot)
-
-
-func _build_eagle() -> void:
-	var brown := _mat(Color(0.35, 0.22, 0.12))
-	var white := _mat(Color(0.95, 0.95, 0.92))
-	var beak := _mat(Color(0.95, 0.75, 0.15))
-	_box(Vector3(0.35, 0.3, 0.9), Vector3.ZERO, brown)
-	_box(Vector3(0.24, 0.24, 0.26), Vector3(0, 0.12, 0.52), white)
-	_box(Vector3(0.08, 0.08, 0.14), Vector3(0, 0.08, 0.7), beak)
-	_box(Vector3(0.4, 0.06, 0.3), Vector3(0, 0, -0.55), brown)
-	for side in [-1.0, 1.0]:
-		var wing := Node3D.new()
-		wing.position = Vector3(side * 0.15, 0.05, 0)
-		add_child(wing)
-		var w := MeshInstance3D.new()
-		var wm := BoxMesh.new()
-		wm.size = Vector3(1.3, 0.05, 0.5)
-		w.mesh = wm
-		w.material_override = brown
-		w.position = Vector3(side * 0.65, 0, 0)
-		wing.add_child(w)
-		_legs.append(wing)
-
-
-func _box(size: Vector3, at: Vector3, mat: Material) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var b := BoxMesh.new()
-	b.size = size
-	mi.mesh = b
-	mi.material_override = mat
-	mi.position = at
-	add_child(mi)
-	return mi
-
-
-static func _mat(c: Color) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = c
-	mat.roughness = 0.95
-	return mat
+	rig = Quadruped.new()
+	rig.name = "Rig"
+	add_child(rig)
+	rig.build(RIG_NAMES[kind], terrain, small)

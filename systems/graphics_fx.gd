@@ -123,32 +123,6 @@ static func terrain_material(g: int) -> Material:
 	return m
 
 
-## Ağaç/kaya malzemeleri: kind = "rock", "bark", "leaf", "snow".
-static func prop_material(kind: String, c: Color, g: int) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 0.9
-	if g == 0:
-		return m
-	match kind:
-		"rock", "bark":
-			m.normal_enabled = true
-			m.normal_texture = normal_tex()
-			m.normal_scale = 1.4 if kind == "rock" else 0.9
-			m.roughness_texture = rough_tex()
-			m.uv1_triplanar = true
-			m.uv1_scale = Vector3.ONE * (0.6 if kind == "rock" else 1.5)
-		"leaf":
-			# Sahte yüzey altı saçılımı: ışık yaprak/kardan geçer
-			m.backlight_enabled = true
-			m.backlight = Color(0.12, 0.3, 0.12)
-		"snow":
-			m.backlight_enabled = true
-			m.backlight = Color(0.35, 0.5, 0.7)
-			m.roughness = 0.7
-	return m
-
-
 # ---------------------------------------------------------------- Sahne efektleri
 
 func setup(p_env: Environment, p_sun: DirectionalLight3D, p_camera: Camera3D, p_player: Player, p_day_night: DayNight) -> void:
@@ -250,7 +224,7 @@ func _process(delta: float) -> void:
 func _update_rays() -> void:
 	var to_sun := sun.global_transform.basis.z.normalized()
 	var elev := to_sun.y
-	var strength := clampf(elev * 4.0, 0.0, 1.0) * (1.0 - smoothstep(0.35, 0.8, elev) * 0.6)
+	var strength := clampf(elev * 4.0, 0.0, 1.0) * (1.0 - smoothstep(0.2, 0.45, elev))
 	strength *= 0.06 + env.fog_density * 8.0
 	_ray_mat.set_shader_parameter("intensity", strength * (1.5 if Profile.graphics == 2 else 1.0))
 	_ray_mat.set_shader_parameter("ray_color", sun.light_color)

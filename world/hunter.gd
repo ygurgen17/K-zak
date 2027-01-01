@@ -53,6 +53,9 @@ func tick(delta: float, player: Player, safe: bool) -> void:
 	var pp := player.physics.pos
 	var d := Vector2(pp.x - position.x, pp.z - position.z).length()
 	rotation.y = atan2(pp.x - position.x, pp.z - position.z)
+	if d < 50.0:
+		_pose_arms()
+		IK.look(_body.head, pp + Vector3(0, 1.2, 0), 0.8, 0.2)
 	match state:
 		"idle":
 			if d < RANGE and not safe and not player.health.is_dead and not player.inside:
@@ -99,18 +102,18 @@ func _point_laser(target: Vector3) -> void:
 	_laser.scale = Vector3(1, 1, len)
 
 
+var _body: Humanoid
+var _rifle: Node3D
+
+
 func _build() -> void:
-	var coat := StandardMaterial3D.new()
-	coat.albedo_color = Color(0.25, 0.3, 0.2)
-	var dark := StandardMaterial3D.new()
-	dark.albedo_color = Color(0.12, 0.12, 0.12)
-	var skin := StandardMaterial3D.new()
-	skin.albedo_color = Color(0.8, 0.62, 0.5)
-	_box(Vector3(0.45, 0.8, 0.3), Vector3(0, 1.1, 0), coat)
-	_box(Vector3(0.4, 0.75, 0.28), Vector3(0, 0.38, 0), dark)
-	_box(Vector3(0.26, 0.28, 0.26), Vector3(0, 1.66, 0), skin)
-	_box(Vector3(0.34, 0.12, 0.34), Vector3(0, 1.85, 0), dark)
-	_box(Vector3(0.06, 0.06, 1.1), Vector3(0.18, 1.35, 0.45), dark)
+	_body = Humanoid.new()
+	add_child(_body)
+	_body.build({"jacket": Color(0.25, 0.3, 0.2), "pants": Color(0.18, 0.16, 0.12), "hat": Color(0.3, 0.2, 0.12), "pack": true})
+	# Tüfek: göğüs önünde; eller IK ile kabza ve namluyu tutar
+	_rifle = ModelKit.joint(_body.spine, Vector3(0.08, 0.38, 0.25))
+	ModelKit.part(_rifle, ModelKit.limb(0.02, 0.02, 0.9), ModelKit.pbr("metal", Color(0.2, 0.2, 0.22)), Vector3(0, 0, 0.55), Vector3(-PI * 0.5, 0, 0))
+	ModelKit.part(_rifle, ModelKit.box(Vector3(0.05, 0.09, 0.45)), ModelKit.pbr("wood", Color(0.4, 0.25, 0.12)), Vector3(0, -0.03, -0.1))
 	_laser = MeshInstance3D.new()
 	var lm := BoxMesh.new()
 	lm.size = Vector3(0.03, 0.03, 1.0)
@@ -125,11 +128,8 @@ func _build() -> void:
 	add_child(_laser)
 
 
-func _box(size: Vector3, at: Vector3, mat: Material) -> void:
-	var mi := MeshInstance3D.new()
-	var b := BoxMesh.new()
-	b.size = size
-	mi.mesh = b
-	mi.material_override = mat
-	mi.position = at
-	add_child(mi)
+## Eller tüfeğe: sağ el kabzada, sol el namlu altında. Nişan alırken tüfek kalkar.
+func _pose_arms() -> void:
+	_rifle.rotation.x = -0.25 if state == "aim" else 0.5
+	_body.arm_to(1, _rifle.global_transform * Vector3(0, -0.04, -0.05), _body.shoulder(1) - _body.global_basis.z * 0.3 - _body.global_basis.y * 0.4)
+	_body.arm_to(0, _rifle.global_transform * Vector3(0, -0.03, 0.35), _body.shoulder(0) - _body.global_basis.y * 0.5)

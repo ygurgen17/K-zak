@@ -12,13 +12,13 @@ var _fire_light: OmniLight3D
 
 func _ready() -> void:
 	position = ORIGIN
-	var wood := _mat(Color(0.45, 0.29, 0.16))
-	var dark := _mat(Color(0.28, 0.18, 0.1))
-	var stone := _mat(Color(0.42, 0.41, 0.43))
-	var cloth := _mat(Color(0.65, 0.18, 0.15))
-	var white := _mat(Color(0.9, 0.9, 0.88))
-	var metal := _mat(Color(0.3, 0.3, 0.33))
-	var green := _mat(Color(0.2, 0.35, 0.25))
+	var wood := ModelKit.pbr("wood", Color(0.45, 0.29, 0.16))
+	var dark := ModelKit.pbr("wood", Color(0.28, 0.18, 0.1))
+	var stone := ModelKit.pbr("rock", Color(0.42, 0.41, 0.43))
+	var cloth := ModelKit.pbr("fabric", Color(0.65, 0.18, 0.15))
+	var white := ModelKit.pbr("fabric", Color(0.9, 0.9, 0.88))
+	var metal := ModelKit.pbr("metal", Color(0.3, 0.3, 0.33))
+	var green := ModelKit.pbr("fabric", Color(0.2, 0.35, 0.25))
 	var skin := Color(0.82, 0.64, 0.5)
 
 	# Oda: 8 x 3.2 x 7
@@ -34,7 +34,7 @@ func _ready() -> void:
 
 	# Şömine (arka duvar ortası)
 	_box(Vector3(2.2, 2.4, 0.8), Vector3(0, 1.2, -3.1), stone)
-	_box(Vector3(1.2, 1.0, 0.5), Vector3(0, 0.6, -2.75), _mat(Color(0.08, 0.06, 0.05)))
+	_box(Vector3(1.2, 1.0, 0.5), Vector3(0, 0.6, -2.75), ModelKit.pbr("rock", Color(0.08, 0.06, 0.05)))
 	_box(Vector3(0.6, 1.0, 0.6), Vector3(0, 2.8, -3.1), stone)
 	var flame := CPUParticles3D.new()
 	flame.amount = 30
@@ -90,7 +90,7 @@ func _ready() -> void:
 	_box(Vector3(1.1, 0.6, 0.7), Vector3(-3.2, 0.3, 1.4), dark)
 	_box(Vector3(1.15, 0.1, 0.75), Vector3(-3.2, 0.62, 1.4), metal)
 	# Harita panosu (sol duvar)
-	_box(Vector3(0.05, 1.0, 1.4), Vector3(-3.9, 1.8, 0.0), _mat(Color(0.85, 0.78, 0.6)))
+	_box(Vector3(0.05, 1.0, 1.4), Vector3(-3.9, 1.8, 0.0), ModelKit.pbr("fabric", Color(0.85, 0.78, 0.6)))
 	_box(Vector3(0.06, 0.3, 0.06), Vector3(-3.88, 1.9, 0.2), cloth)
 	# Tamir tezgâhı (sağ duvar ortası)
 	_box(Vector3(0.8, 0.9, 1.2), Vector3(3.5, 0.45, -0.6 + 1.0), green)
@@ -109,49 +109,20 @@ func _process(_delta: float) -> void:
 	_fire_light.light_energy = 2.3 + sin(Time.get_ticks_msec() * 0.02) * 0.2 + randf() * 0.15
 
 
+## Kulübedeki kişiler (satıcı, yaşlı dağcı): aynı insan modeli.
 func _person(at: Vector3, coat: Color, skin: Color, yaw: float, beard := false) -> void:
-	var p := Node3D.new()
+	var p := Humanoid.new()
 	p.position = at
 	p.rotation.y = yaw
 	add_child(p)
-	var c := _mat(coat)
-	var b := BoxMesh.new()
-	b.size = Vector3(0.45, 0.75, 0.3)
-	_mi(p, b, c, Vector3(0, 1.1, 0))
-	var legs := BoxMesh.new()
-	legs.size = Vector3(0.4, 0.75, 0.28)
-	_mi(p, legs, _mat(Color(0.2, 0.2, 0.25)), Vector3(0, 0.38, 0))
-	var head := SphereMesh.new()
-	head.radius = 0.15
-	head.height = 0.3
-	_mi(p, head, _mat(skin), Vector3(0, 1.65, 0))
+	p.build({"jacket": coat, "skin": skin, "pants": Color(0.2, 0.2, 0.25), "hat": Color(0.5, 0.15, 0.12)})
 	if beard:
-		var bd := BoxMesh.new()
-		bd.size = Vector3(0.22, 0.18, 0.1)
-		_mi(p, bd, _mat(Color(0.85, 0.85, 0.85)), Vector3(0, 1.55, 0.12))
-		var hat := CylinderMesh.new()
-		hat.top_radius = 0.12
-		hat.bottom_radius = 0.18
-		hat.height = 0.2
-		_mi(p, hat, _mat(Color(0.5, 0.15, 0.12)), Vector3(0, 1.82, 0))
+		ModelKit.part(p.head, ModelKit.ellipsoid(Vector3(0.08, 0.07, 0.05)), ModelKit.pbr("fur", Color(0.85, 0.85, 0.85)), Vector3(0, 0.02, 0.08))
 
 
 func _box(size: Vector3, at: Vector3, mat: Material) -> void:
-	var b := BoxMesh.new()
-	b.size = size
-	_mi(self, b, mat, at)
+	ModelKit.part(self, ModelKit.box(size), mat, at)
 
 
 func _mi(parent: Node3D, mesh: Mesh, mat: Material, at: Vector3) -> void:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = at
-	parent.add_child(mi)
-
-
-static func _mat(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 0.85
-	return m
+	ModelKit.part(parent, mesh, mat, at)

@@ -73,7 +73,7 @@ var _ride_root: Node3D
 var _board: MeshInstance3D
 var _sled: Node3D
 var _skis: Node3D
-var _arms: MeshInstance3D
+var _body: Humanoid
 var _tool: Node3D
 var _shovel_mesh: Node3D
 var _axe_mesh: Node3D
@@ -93,10 +93,9 @@ var _last_pos := Vector3.ZERO
 var _work_sound_t := 0.0
 var _attack_cd := 0.0
 var _attack_anim := 0.0
-var _walk_phase := 0.0
 var _lamp: SpotLight3D
-var _jacket_mat: StandardMaterial3D
-var _hat_mat: StandardMaterial3D
+var _jacket_mat: BaseMaterial3D
+var _hat_mat: BaseMaterial3D
 
 
 func setup(p_terrain: TerrainGen, p_world: World) -> void:
@@ -218,7 +217,7 @@ func apply_loadout() -> void:
 		_board.visible = not sled and not ski
 		_sled.visible = sled
 		_skis.visible = ski
-		(_board.material_override as StandardMaterial3D).albedo_color = Profile.cosmetic_color("board")
+		(_board.material_override as BaseMaterial3D).albedo_color = Profile.cosmetic_color("board")
 		_jacket_mat.albedo_color = Profile.cosmetic_color("jacket")
 		_hat_mat.albedo_color = Profile.cosmetic_color("hat")
 
@@ -636,7 +635,6 @@ func _on_foot(delta: float, active: bool) -> void:
 		physics.pos.y = terrain.height(physics.pos.x, physics.pos.z)
 		physics.vel = v
 		physics.heading = atan2(dir.x, dir.z)
-		_walk_phase += delta * 9.0
 	else:
 		physics.vel = Vector3.ZERO
 	_last_pos = physics.pos
@@ -930,9 +928,8 @@ func _update_visual(delta: float, steer: float) -> void:
 		_rider.position = Vector3(0, -_crouch - (0.35 if physics.grabbing else 0.0), 0)
 		_rider.rotation = Vector3(_pitch, 0.0, _lean + _fall_tilt)
 	else:
-		# İnmiş: ayakta, yürürken hafif sallanır. Tahta / kızak bırakıldığı yerde.
-		var walking := physics.vel.length() > 0.5
-		_rider.position = Vector3(0, absf(sin(_walk_phase)) * 0.06 if walking else 0.0, 0)
+		# İnmiş: ayakta yürür (adımlar IK ile). Tahta / kızak bırakıldığı yerde.
+		_rider.position = Vector3.ZERO
 		_rider.rotation = Vector3(0, -PI * 0.5, _fall_tilt)
 		_ride_root.global_transform = _parked
 
@@ -941,19 +938,8 @@ func _update_visual(delta: float, steer: float) -> void:
 	_axe_mesh.visible = action == "chop"
 	_weapon_mesh.visible = action == "" and _attack_anim > 0.0
 	if action != "":
-		var swing := sin(Time.get_ticks_msec() * 0.009) * 0.7
-		_arms.rotation.x = PI * 0.5 + swing
-		_tool.rotation.x = swing
-	elif _attack_anim > 0.0:
-		var t := 1.0 - _attack_anim / 0.3
-		_arms.rotation.x = lerpf(-1.2, 1.4, t)
-		_tool.rotation.x = lerpf(-1.2, 1.4, t)
-	elif physics.grabbing:
-		_arms.rotation.x = PI * 0.5  # Tahtayı tutuyor
-	elif not mounted:
-		_arms.rotation.x = PI * 0.5  # Ayaktayken kollar aşağıda
-	else:
-		_arms.rotation.x = -0.6 if physics.braking else 0.0
+		_tool.rotation.x = -PI * 0.5 + sin(Time.get_ticks_msec() * 0.009) * 0.5
+	_pose_body(delta, down)
 
 	if _lamp and day_night:
 		_lamp.visible = day_night.night_factor() > 0.4 or storm > 0.5
@@ -962,105 +948,67 @@ func _update_visual(delta: float, steer: float) -> void:
 
 
 func _build_visual() -> void:
-	var jacket := _mat(Color(0.95, 0.42, 0.08))
-	_jacket_mat = jacket
-	var pants := _mat(Color(0.12, 0.15, 0.28))
-	var helmet := _mat(Color(0.95, 0.95, 0.97))
-	_hat_mat = helmet
-	var skin := _mat(Color(0.86, 0.68, 0.55))
-	var wood := _mat(Color(0.55, 0.33, 0.16))
-	var metal := _mat(Color(0.25, 0.25, 0.28))
+	var wood := ModelKit.pbr("wood", Color(0.55, 0.33, 0.16))
+	var metal := ModelKit.pbr("metal", Color(0.6, 0.62, 0.66))
+	var rubber := ModelKit.pbr("rubber", Color(0.1, 0.1, 0.12))
 
 	# Sürüş aracı: inince bırakıldığı yerde kalır.
 	_ride_root = Node3D.new()
 	_ride_root.name = "Ride"
 	add_child(_ride_root)
-	var board_mesh := BoxMesh.new()
-	board_mesh.size = Vector3(0.3, 0.05, 1.55)
-	_board = _part(_ride_root, board_mesh, _mat(Color(0.8, 0.1, 0.15)), Vector3(0, 0.03, 0))
+	_board = ModelKit.part(_ride_root, ModelKit.ellipsoid(Vector3(0.15, 0.025, 0.78), 20), ModelKit.pbr("plastic", Color.WHITE).duplicate(), Vector3(0, 0.03, 0))
+	for bz in [-0.27, 0.27]:
+		ModelKit.part(_board, ModelKit.box(Vector3(0.2, 0.05, 0.1)), rubber, Vector3(0, 0.04, bz), Vector3.ZERO, true)
+		ModelKit.part(_board, ModelKit.box(Vector3(0.2, 0.1, 0.02)), rubber, Vector3(0, 0.08, bz - 0.06), Vector3.ZERO, true)
 
 	_sled = Node3D.new()
 	_ride_root.add_child(_sled)
 	for side in [-0.3, 0.3]:
-		var run := BoxMesh.new()
-		run.size = Vector3(0.06, 0.06, 1.7)
-		_part(_sled, run, metal, Vector3(side, 0.03, 0))
-		var post := BoxMesh.new()
-		post.size = Vector3(0.06, 0.18, 0.06)
-		_part(_sled, post, wood, Vector3(side, 0.12, 0.5))
-		_part(_sled, post, wood, Vector3(side, 0.12, -0.5))
-	var seat := BoxMesh.new()
-	seat.size = Vector3(0.72, 0.06, 1.3)
-	_part(_sled, seat, wood, Vector3(0, 0.22, 0))
-	var nose := BoxMesh.new()
-	nose.size = Vector3(0.66, 0.06, 0.35)
-	var nm := _part(_sled, nose, wood, Vector3(0, 0.3, 0.8))
-	nm.rotation.x = -0.7
+		ModelKit.part(_sled, ModelKit.limb(0.025, 0.025, 1.6), metal, Vector3(side, 0.03, 0.8), Vector3(PI * 0.5, 0, 0))
+		ModelKit.part(_sled, ModelKit.limb(0.03, 0.03, 0.2), metal, Vector3(side, 0.03, 0.8), Vector3(-0.6, 0, 0))
+		for pz in [-0.5, 0.5]:
+			ModelKit.part(_sled, ModelKit.limb(0.025, 0.025, 0.16), wood, Vector3(side, 0.2, pz))
+	for k in 5:
+		ModelKit.part(_sled, ModelKit.box(Vector3(0.72, 0.035, 0.22)), wood, Vector3(0, 0.22, -0.55 + k * 0.27))
 	_sled.visible = false
 
-	# Kayak: iki uzun kayak ve batonlar
+	# Kayak: uçları kalkık iki kayak
 	_skis = Node3D.new()
 	_ride_root.add_child(_skis)
-	var ski_mat := _mat(Color(0.15, 0.45, 0.85))
+	var ski_mat := ModelKit.pbr("plastic", Color(0.15, 0.45, 0.85))
 	for side in [-0.16, 0.16]:
-		var sk := BoxMesh.new()
-		sk.size = Vector3(0.09, 0.04, 1.75)
-		_part(_skis, sk, ski_mat, Vector3(side, 0.02, 0.05))
-		var tip := BoxMesh.new()
-		tip.size = Vector3(0.09, 0.04, 0.2)
-		var tm := _part(_skis, tip, ski_mat, Vector3(side, 0.06, 0.95))
-		tm.rotation.x = -0.5
+		ModelKit.part(_skis, ModelKit.ellipsoid(Vector3(0.045, 0.015, 0.85)), ski_mat, Vector3(side, 0.02, 0.0))
+		ModelKit.part(_skis, ModelKit.ellipsoid(Vector3(0.045, 0.015, 0.14)), ski_mat, Vector3(side, 0.07, 0.88), Vector3(-0.6, 0, 0))
+		ModelKit.part(_skis, ModelKit.box(Vector3(0.1, 0.06, 0.16)), rubber, Vector3(side, 0.05, 0.05), Vector3.ZERO, true)
 	_skis.visible = false
 
+	# Sürücü: IK iskeletli insan modeli (yüzü sürücünün +X yönüne)
 	_rider = Node3D.new()
 	_rider.name = "Rider"
 	add_child(_rider)
-	var legs := BoxMesh.new()
-	legs.size = Vector3(0.3, 0.78, 0.5)
-	_part(_rider, legs, pants, Vector3(0, 0.45, 0))
-	var torso := CapsuleMesh.new()
-	torso.radius = 0.22
-	torso.height = 0.8
-	_part(_rider, torso, jacket, Vector3(0, 1.1, 0))
-	var arms := BoxMesh.new()
-	arms.size = Vector3(0.12, 0.12, 1.15)
-	_arms = _part(_rider, arms, jacket, Vector3(0, 1.22, 0))
-	var head := SphereMesh.new()
-	head.radius = 0.13
-	head.height = 0.26
-	_part(_rider, head, skin, Vector3(0.02, 1.6, 0))
-	var hat := SphereMesh.new()
-	hat.radius = 0.145
-	hat.height = 0.18
-	_part(_rider, hat, helmet, Vector3(0, 1.66, 0))
+	_body = Humanoid.new()
+	_body.rotation.y = PI * 0.5
+	_rider.add_child(_body)
+	_body.build({"unique": true, "goggles": true, "pack": true})
+	_jacket_mat = _body.mats["jacket"]
+	_hat_mat = _body.mats["hat"]
 
-	# Elde tutulan alet (kürek / balta / silah)
+	# Elde tutulan alet (kürek / balta / silah): sağ elde, ileri uzanır
 	_tool = Node3D.new()
-	_tool.position = Vector3(0, 1.0, 0.45)
-	_rider.add_child(_tool)
-	var handle := CylinderMesh.new()
-	handle.top_radius = 0.025
-	handle.bottom_radius = 0.025
-	handle.height = 0.9
+	_tool.rotation.x = -PI * 0.5
+	_body.hands[1].add_child(_tool)
+	var handle := ModelKit.limb(0.022, 0.022, 0.85)
 	_shovel_mesh = Node3D.new()
 	_tool.add_child(_shovel_mesh)
-	_part(_shovel_mesh, handle, wood, Vector3(0, -0.2, 0))
-	var blade := BoxMesh.new()
-	blade.size = Vector3(0.22, 0.28, 0.03)
-	_part(_shovel_mesh, blade, metal, Vector3(0, -0.75, 0))
+	ModelKit.part(_shovel_mesh, handle, wood, Vector3(0, 0.15, 0))
+	ModelKit.part(_shovel_mesh, ModelKit.box(Vector3(0.22, 0.28, 0.02)), metal, Vector3(0, -0.75, 0))
 	_axe_mesh = Node3D.new()
 	_tool.add_child(_axe_mesh)
-	_part(_axe_mesh, handle, wood, Vector3(0, -0.2, 0))
-	var head_b := BoxMesh.new()
-	head_b.size = Vector3(0.05, 0.14, 0.24)
-	_part(_axe_mesh, head_b, metal, Vector3(0, -0.6, 0.08))
+	ModelKit.part(_axe_mesh, handle, wood, Vector3(0, 0.15, 0))
+	ModelKit.part(_axe_mesh, ModelKit.box(Vector3(0.04, 0.14, 0.22)), metal, Vector3(0, -0.6, 0.08))
 	_weapon_mesh = Node3D.new()
 	_tool.add_child(_weapon_mesh)
-	var stick := CylinderMesh.new()
-	stick.top_radius = 0.035
-	stick.bottom_radius = 0.045
-	stick.height = 1.3
-	_part(_weapon_mesh, stick, wood, Vector3(0, -0.45, 0))
+	ModelKit.part(_weapon_mesh, ModelKit.limb(0.03, 0.04, 1.2), wood, Vector3(0, 0.3, 0))
 	_tool.visible = false
 
 	# Kask feneri: gece ve fırtınada yanar
@@ -1083,8 +1031,8 @@ func _build_visual() -> void:
 	_breath.gravity = Vector3(0, 0.15, 0)
 	_breath.scale_amount_min = 0.5
 	_breath.scale_amount_max = 1.6
-	_breath.position = Vector3(0, 1.62, 0.25)
-	add_child(_breath)
+	_breath.position = Vector3(0, 0.08, 0.14)
+	_body.head.add_child(_breath)
 	_spray = CPUParticles3D.new()
 	_spray.amount = 40
 	_spray.lifetime = 0.6
@@ -1123,23 +1071,6 @@ func _build_visual() -> void:
 	_spray.mesh = flake
 	_spray.position = Vector3(0, 0.05, -0.6)
 	add_child(_spray)
-
-
-static func _part(parent: Node3D, mesh: Mesh, mat: Material, at: Vector3) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = at
-	parent.add_child(mi)
-	return mi
-
-
-static func _mat(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 0.7
-	return m
-
 
 
 # ---------------------------------------------------------------- Seviye / güçlendirme
@@ -1194,3 +1125,52 @@ func buff_text() -> String:
 ## Kombo zinciri
 var chain := 0
 var _t_since_trick := 99.0
+
+
+# ---------------------------------------------------------------- IK duruşu
+
+## Bacaklar sürüş aracına/zemine, eller hedefe IK ile uzanır; baş gidiş yönüne bakar.
+func _pose_body(delta: float, down: bool) -> void:
+	if down:
+		return
+	var b := _body
+	var fwd := b.global_basis.z.normalized()
+	var side_x := b.global_basis.x.normalized()
+	var up := b.global_basis.y.normalized()
+	if mounted:
+		var ski := Profile.riding_ski()
+		var sled := Profile.riding_sled()
+		var ride: Node3D = _skis if ski else (_sled if sled else _board)
+		var rt := ride.global_transform
+		b.hips.position.y = Humanoid.HIP_Y - (0.0 if sled else 0.1)
+		for s in 2:
+			var foot: Vector3
+			if ski:
+				foot = rt * Vector3(-0.16 if s == 0 else 0.16, 0.08, 0.05)
+			elif sled:
+				foot = rt * Vector3(-0.18 if s == 0 else 0.18, 0.3, 0.6)
+			else:
+				foot = rt * Vector3(0, 0.08, 0.27 if s == 0 else -0.27)
+			b.leg_to(s, foot, foot + fwd + up * 0.3)
+	else:
+		b.walk(delta, physics.vel.length(), terrain.height)
+
+	var chest := b.spine.global_position + up * 0.38
+	var t := Time.get_ticks_msec() * 0.001
+	for s in 2:
+		var sd := side_x * (s * 2 - 1)
+		var target: Vector3
+		if action != "" or _attack_anim > 0.0:
+			# İki elle alet/silah: önde yay çizerek sallanır
+			var sw := sin(t * 9.0) * 0.5 if action != "" else lerpf(-1.0, 1.2, 1.0 - _attack_anim / 0.3)
+			target = chest + fwd * 0.42 + up * (sw * 0.35 - 0.1) + sd * 0.05
+		elif physics.grabbing and s == 1:
+			target = _ride_root.global_transform * Vector3(0.14, 0.05, 0.0)
+		elif mounted:
+			var br := 0.25 if physics.braking else 0.0
+			target = b.shoulder(s) + sd * 0.42 - up * (0.3 - br) + fwd * (0.12 - br)
+		else:
+			continue  # Yürürken kollar walk() içinde
+		b.arm_to(s, target, b.shoulder(s) - fwd * 0.4 - up * 0.3)
+	var look := physics.pos + Vector3(physics.vel.x, 0.0, physics.vel.z).normalized() * 12.0 + Vector3(0, 1.5, 0)
+	IK.look(b.head, look, 1.3, clampf(delta * 6.0, 0.0, 1.0))

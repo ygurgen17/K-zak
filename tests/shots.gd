@@ -15,6 +15,42 @@ func _wait(s: float) -> void:
 
 func _run() -> void:
 	await _wait(0.5)
+	if "--shotmodels" in OS.get_cmdline_user_args():
+		main.hud.visible = false
+		main.avalanche.process_mode = Node.PROCESS_MODE_DISABLED
+		var pl: Player = main.player
+		var t: TerrainGen = main.terrain
+		var z0 := 260.0
+		pl.place_at(Vector3(t.center_x(z0), 0, z0))
+		pl.physics.vel = Vector3(0, 0, 6.0)
+		var kinds := [Animal.Kind.WOLF, Animal.Kind.BEAR, Animal.Kind.DEER, Animal.Kind.BOAR, Animal.Kind.FOX, Animal.Kind.RABBIT]
+		for i in kinds.size():
+			var a: Animal = main.wildlife.spawn(kinds[i], Vector3(t.center_x(z0) - 7.5 + i * 3.0, 0, z0 + 9.0))
+			a.state = "dead_test"
+			a.rotation.y = PI * 0.5
+		main.camera.snap()
+		await _wait(1.2)
+		await _snap("models_ride")
+		main.camera.process_mode = Node.PROCESS_MODE_DISABLED
+		var c: Camera3D = main.camera
+		var pp := pl.physics.pos
+		c.reparent(pl)
+		c.position = Vector3(1.8, 1.3, 1.6)
+		c.look_at(pl.global_position + pl.global_basis.y * 0.9)
+		await _wait(0.5)
+		await _snap("models_close")
+		pl.physics.grabbing = true
+		await _wait(0.3)
+		await _snap("models_grab")
+		c.reparent(main)
+		var wolf: Animal = main.wildlife.animals[0]
+		c.global_position = wolf.global_position + Vector3(2.5, 1.0, 2.0)
+		c.look_at(wolf.global_position + Vector3(0, 0.5, 0))
+		wolf.vel2 = Vector2(0, 3.0)
+		await _wait(0.4)
+		await _snap("models_wolf")
+		get_tree().quit()
+		return
 	if "--shotfx" in OS.get_cmdline_user_args():
 		Profile.graphics = 2
 		main._apply_graphics()

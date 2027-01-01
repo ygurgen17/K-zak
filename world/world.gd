@@ -224,37 +224,26 @@ func nearest_tree_distance(at: Vector3) -> float:
 func _make_shared_resources() -> void:
 	var g := Profile.graphics
 	_terrain_mat = GraphicsFX.terrain_material(g)
-	var trunk_mat := GraphicsFX.prop_material("bark", Color(0.30, 0.20, 0.13), g)
-	var leaf_mat := GraphicsFX.prop_material("leaf", Color(0.10, 0.24, 0.17), g)
-	var snow_mat := GraphicsFX.prop_material("snow", Color(0.92, 0.95, 1.0), g)
+	var trunk_mat := ModelKit.pbr("bark", Color(0.30, 0.20, 0.13))
+	var leaf_mat := ModelKit.pbr("leaf", Color(0.10, 0.24, 0.17))
+	var snow_mat := ModelKit.pbr("snow", Color(0.92, 0.95, 1.0))
 
 	_tree_mesh = ArrayMesh.new()
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.14
-	trunk.bottom_radius = 0.2
-	trunk.height = 1.4
-	trunk.radial_segments = 6
-	trunk.rings = 1
-	_add_parts(_tree_mesh, [[trunk, Transform3D(Basis(), Vector3(0, 0.7, 0))]], trunk_mat)
+	_add_parts(_tree_mesh, [[ModelKit.limb(0.14, 0.2, 1.4, 6), Transform3D(Basis(), Vector3(0, 1.45, 0))]], trunk_mat)
 
 	var parts_leaf: Array = []
 	var parts_snow: Array = []
-	var tiers := [[1.6, 2.4, 2.1], [1.2, 2.0, 3.3], [0.8, 1.6, 4.4]]
+	var tiers := [[1.7, 2.0, 1.6], [1.4, 1.8, 2.5], [1.05, 1.6, 3.4], [0.7, 1.3, 4.3]]
 	for t: Array in tiers:
 		var cone := _cone(t[0], t[1])
 		parts_leaf.append([cone, Transform3D(Basis(), Vector3(0, t[2], 0))])
-		var cap := _cone(t[0] * 0.55, t[1] * 0.42)
-		parts_snow.append([cap, Transform3D(Basis(), Vector3(0, t[2] + t[1] * 0.32, 0))])
+		var cap := _cone(t[0] * 0.6, t[1] * 0.45)
+		parts_snow.append([cap, Transform3D(Basis(), Vector3(0, t[2] + t[1] * 0.3, 0))])
 	_add_parts(_tree_mesh, parts_leaf, leaf_mat)
 	_add_parts(_tree_mesh, parts_snow, snow_mat)
 
-	var rock := SphereMesh.new()
-	rock.radius = 1.0
-	rock.height = 2.0
-	rock.radial_segments = 7
-	rock.rings = 4
-	rock.material = GraphicsFX.prop_material("rock", Color(0.40, 0.41, 0.45), g)
-	_rock_mesh = rock
+	_rock_mesh = ModelKit.rock(7).duplicate()
+	_rock_mesh.surface_set_material(0, ModelKit.pbr("rock", Color(0.40, 0.41, 0.45)))
 
 
 func _build_chunk(i: int) -> void:
@@ -442,7 +431,7 @@ func _build_landmarks() -> void:
 	# Bitiş kapısı
 	var fz := TerrainGen.LENGTH
 	var fx := terrain.center_x(fz)
-	var red := _flat_mat(Color(0.85, 0.12, 0.1))
+	var red := ModelKit.pbr("fabric", Color(0.85, 0.12, 0.1))
 	for side in [-1.0, 1.0]:
 		var px: float = fx + side * 28.0
 		var pole := CylinderMesh.new()
@@ -471,7 +460,7 @@ func _build_landmarks() -> void:
 
 ## Rampa işaret direkleri (görsel rehber). owner >= 0: parçaya ait.
 func _kicker_flags(z0: float, z1: float, owner: int) -> void:
-	var orange := _flat_mat(Color(1.0, 0.5, 0.05))
+	var orange := ModelKit.pbr("fabric", Color(1.0, 0.5, 0.05))
 	for k in terrain.kickers:
 		if k.y < z0 or k.y >= z1:
 			continue
@@ -502,21 +491,10 @@ func _add_label(text: String, at: Vector3, color: Color, size := 96) -> void:
 	add_child(l)
 
 
-static func _cone(radius: float, h: float) -> CylinderMesh:
-	var c := CylinderMesh.new()
-	c.top_radius = 0.0
-	c.bottom_radius = radius
-	c.height = h
-	c.radial_segments = 7
-	c.rings = 1
-	return c
-
-
-static func _flat_mat(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 0.9
-	return m
+## Çam katı: sarkık uçlu koni (tabanı -h/2, tepesi +h/2).
+static func _cone(radius: float, h: float) -> Mesh:
+	return ModelKit.lathe(PackedVector2Array([Vector2(0.0, h * 0.5), Vector2(radius * 0.45, 0.0), Vector2(radius, -h * 0.45),
+		Vector2(radius * 0.8, -h * 0.5), Vector2(0.0, -h * 0.35)]), 8)
 
 
 static func _add_parts(target: ArrayMesh, parts: Array, mat: Material) -> void:
@@ -554,14 +532,14 @@ func _add_sign(at: Vector3, text: String, col: Color) -> void:
 	pm.top_radius = 0.08
 	pm.bottom_radius = 0.08
 	pm.height = 2.6
-	pm.material = _flat_mat(Color(0.35, 0.25, 0.15))
+	pm.material = ModelKit.pbr("wood", Color(0.35, 0.25, 0.15))
 	post.mesh = pm
 	post.position = at + Vector3(0, 1.3, 0)
 	add_child(post)
 	var board := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(2.4, 1.2, 0.12)
-	bm.material = _flat_mat(Color(0.12, 0.12, 0.16))
+	bm.material = ModelKit.pbr("wood", Color(0.12, 0.12, 0.16))
 	board.mesh = bm
 	board.position = at + Vector3(0, 2.8, 0)
 	add_child(board)
@@ -575,7 +553,7 @@ func _build_logs() -> void:
 		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = terrain.seed_value * 77 + 3
-	var mat := _flat_mat(Color(0.33, 0.22, 0.13))
+	var mat := ModelKit.pbr("bark", Color(0.33, 0.22, 0.13))
 	var z := 160.0
 	while z < TerrainGen.LENGTH - 80.0:
 		if terrain.near_camp(z) or terrain.near_kicker(terrain.center_x(z), z):
@@ -613,8 +591,8 @@ func _add_log(cx: float, z: float, half: float, yaw: float, mat: Material) -> vo
 
 ## Köy: birkaç ev ve ışık.
 func _build_village(fz: float) -> void:
-	var wall := _flat_mat(Color(0.55, 0.36, 0.22))
-	var roof := _flat_mat(Color(0.6, 0.15, 0.12))
+	var wall := ModelKit.pbr("wood", Color(0.55, 0.36, 0.22))
+	var roof := ModelKit.pbr("wood", Color(0.6, 0.15, 0.12))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
 	for i in 8:

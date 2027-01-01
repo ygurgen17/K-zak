@@ -27,10 +27,10 @@ func spawn_point() -> Vector3:
 
 func _ready() -> void:
 	add_to_group("cabin")
-	var logs := _mat(Color(0.42, 0.27, 0.15))
-	var dark := _mat(Color(0.25, 0.16, 0.1))
-	var snow := _mat(Color(0.93, 0.95, 1.0))
-	var stone := _mat(Color(0.45, 0.45, 0.48))
+	var logs := ModelKit.pbr("wood", Color(0.42, 0.27, 0.15))
+	var dark := ModelKit.pbr("wood", Color(0.25, 0.16, 0.1))
+	var snow := ModelKit.pbr("snow", Color(0.93, 0.95, 1.0))
+	var stone := ModelKit.pbr("rock", Color(0.45, 0.45, 0.48))
 
 	_box(Vector3(5.0, 4.0, 6.0), Vector3(0, -1.8, 0), stone)
 	_box(Vector3(4.6, 2.8, 5.6), Vector3(0, 1.5, 0), logs)
@@ -64,18 +64,4 @@ func _ready() -> void:
 
 
 func _box(size: Vector3, at: Vector3, mat: Material) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	var b := BoxMesh.new()
-	b.size = size
-	mi.mesh = b
-	mi.material_override = mat
-	mi.position = at
-	add_child(mi)
-	return mi
-
-
-static func _mat(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = c
-	m.roughness = 0.9
-	return m
+	return ModelKit.part(self, ModelKit.box(size), mat, at)
